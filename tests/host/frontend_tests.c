@@ -217,6 +217,55 @@ static void test_turn_rects(void)
   }
 }
 
+/* With nspire_lcd_flipped (the CX's panel), every turned picture is the
+ * normal one with each LCD line reversed. */
+static u16 flip_frame[GBA_SCREEN_PITCH * GBA_SCREEN_HEIGHT], flip_prev[2][GBA_SCREEN_PITCH * GBA_SCREEN_HEIGHT];
+
+static void draw_flip_case(int which, u16 *dst, int copy)
+{
+  static u16 landscape[320 * 240];
+  fill_random(landscape, 320 * 240, 5);
+  switch (which)
+  {
+  case 0: nspire_turn_raw(dst, flip_frame, GBA_SCREEN_PITCH); break;
+  case 1: nspire_turn_1x(dst, flip_frame, GBA_SCREEN_PITCH); break;
+  case 2: nspire_turn_rect_565(dst, landscape + 7 * 320 + 5, 320, 5, 7, 33, 17); break;
+  case 3: nspire_turn_rect_555(dst, landscape, 320, 0, 0, 320, 240); break;
+  case 4: nspire_turn_rect_555(dst, landscape + 1, 320, 1, 0, 1, 240); break;
+  case 5: nspire_blend_turn_aspect(dst, flip_frame, NULL); break;
+  case 6: nspire_blend_turn_full(dst, flip_frame, NULL); break;
+  case 7: nspire_blend_turn_aspect(dst, flip_frame, flip_prev[copy]); break;
+  case 8: nspire_blend_turn_full(dst, flip_frame, flip_prev[copy]); break;
+  }
+}
+
+static void test_turn_flipped(void)
+{
+  static const char *const names[] = { "raw", "1x", "rect 565 5,7 33x17", "rect 555 full",
+                                       "rect 555 1,0 1x240", "blended 3:2", "blended full",
+                                       "blended 3:2 mixed", "blended full mixed" };
+  u32 i, which, wrong;
+
+  fill_random(flip_frame, sizeof(flip_frame) / 2, 42);
+  for (which = 0; which < sizeof(names) / sizeof(names[0]); which++)
+  {
+    fill_random(flip_prev[0], sizeof(flip_prev[0]) / 2, 7);
+    memcpy(flip_prev[1], flip_prev[0], sizeof(flip_prev[0]));
+    fill(got, PORTRAIT, SENTINEL);
+    fill(want, PORTRAIT, SENTINEL);
+    nspire_lcd_flipped = 0;
+    draw_flip_case((int)which, want, 0);
+    nspire_lcd_flipped = 1;
+    draw_flip_case((int)which, got, 1);
+    nspire_lcd_flipped = 0;
+    for (i = wrong = 0; i < PORTRAIT; i++)
+      wrong += got[i] != want[i - i % 240 + 239 - i % 240];
+    CHECK(wrong == 0, "flipped %s: %u pixels not in the reversed line", names[which], wrong);
+    CHECK(which < 7 || !memcmp(flip_prev[0], flip_prev[1], sizeof(flip_prev[0])),
+          "flipped %s: the previous frame differs", names[which]);
+  }
+}
+
 static void test_keys(void)
 {
   char text[32];
@@ -794,6 +843,7 @@ int main(int argc, char **argv)
   test_turn_raw();
   test_turn_1x();
   test_turn_rects();
+  test_turn_flipped();
   printf("key bindings\n");
   test_keys();
   printf("settings files\n");

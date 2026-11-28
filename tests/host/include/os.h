@@ -30,6 +30,10 @@ const char *get_documents_dir(void);
 int NU_Current_Dir(const char *drive, char *path);
 void refresh_osscr(void);
 
+/* No Ndless here: lcd_type() says nothing, and the simulated LCD registers decide. */
+typedef enum { SCR_TYPE_INVALID = -1, SCR_320x240_565 = 0, SCR_240x320_565 = 2, SCR_240x320_555 = 6 } scr_type_t;
+#define lcd_type() SCR_TYPE_INVALID
+
 #define is_classic 0
 #define is_cx2 1
 

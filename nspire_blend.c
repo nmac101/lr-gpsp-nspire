@@ -71,6 +71,12 @@ static inline u32 average_up(u32 a, u32 b)
   return (a | b) - (((a ^ b) >> 1) & 0x7BEF7BEFu);
 }
 
+/* The CX's panel scans each LCD line the other way (nspire_lcd_flipped): a
+ * run of n pixels at position p of a line is then at 240 - n - p, in reverse
+ * order. Each picture is compiled twice, flip being a constant in each. */
+#define ALWAYS_INLINE static inline __attribute__((always_inline))
+#define LINE_POS(p, n) (flip ? DST_W - (n) - (p) : (p))
+
 /* Stores as one STM (one burst): the screen buffers aren't in the data
  * cache, and GCC would write the words one at a time. */
 static inline void store_2_words(u32 *d, u32 a, u32 b)
@@ -98,6 +104,15 @@ static inline void store_3_words(u32 *d, u32 a, u32 b, u32 c)
   d[2] = c;
 #endif
 }
+
+/* 4 unpacked pixels at d, p0 at the lowest position of the unflipped line. */
+#define STORE_4_PIXELS(d, p0, p1, p2, p3)                             \
+  do {                                                                \
+    if (flip)                                                         \
+      store_2_words(d, pack_pair(p3, p2), pack_pair(p1, p0));         \
+    else                                                              \
+      store_2_words(d, pack_pair(p0, p1), pack_pair(p2, p3));         \
+  } while (0)
 
 /* Source lines with interframe blending done, for the lines being scaled. */
 static u16 mixed_lines[4 * SRC_W] __attribute__((aligned(32)));
@@ -129,9 +144,9 @@ static const u16 *mix_lines(const u16 *src, u16 *prev, u32 n)
 
 /* Source lines s, s + SRC_W, s + 2 SRC_W -> 4 picture lines, whose bottom
  * one is at position pos of each LCD line. */
-static void aspect_group(u16 *dst, const u16 *s, u32 pos)
+ALWAYS_INLINE void aspect_group(u16 *dst, const u16 *s, u32 pos, const int flip)
 {
-  u32 *d = (u32 *)(dst + pos);
+  u32 *d = (u32 *)(dst + LINE_POS(pos, 4));
   u32 x;
 
   for (x = 0; x < GBA_SCREEN_WIDTH; x += 3, s += 3)
@@ -141,40 +156,40 @@ static void aspect_group(u16 *dst, const u16 *s, u32 pos)
     u32 c0, c1, c2;
 
     /* Each column: its bottom two pixels, then its top two. */
-    store_2_words(d, pack_pair(a2, blend_3_5(a2, a1)), pack_pair(blend_3_5(a0, a1), a0));
+    STORE_4_PIXELS(d, a2, blend_3_5(a2, a1), blend_3_5(a0, a1), a0);
     d += DST_W / 2;
-    store_2_words(d, pack_pair(blend_3_5(a2, b2), blend_14_7_7_4(b1, b2, a1, a2)),
-                  pack_pair(blend_14_7_7_4(b1, b0, a1, a0), blend_3_5(a0, b0)));
+    STORE_4_PIXELS(d, blend_3_5(a2, b2), blend_14_7_7_4(b1, b2, a1, a2),
+                   blend_14_7_7_4(b1, b0, a1, a0), blend_3_5(a0, b0));
     d += DST_W / 2;
 
     c0 = unpack(s[2]);
     c1 = unpack(s[SRC_W + 2]);
     c2 = unpack(s[2 * SRC_W + 2]);
-    store_2_words(d, pack_pair(blend_3_5(c2, b2), blend_14_7_7_4(b1, b2, c1, c2)),
-                  pack_pair(blend_14_7_7_4(b1, b0, c1, c0), blend_3_5(c0, b0)));
+    STORE_4_PIXELS(d, blend_3_5(c2, b2), blend_14_7_7_4(b1, b2, c1, c2),
+                   blend_14_7_7_4(b1, b0, c1, c0), blend_3_5(c0, b0));
     d += DST_W / 2;
-    store_2_words(d, pack_pair(c2, blend_3_5(c2, c1)), pack_pair(blend_3_5(c0, c1), c0));
+    STORE_4_PIXELS(d, c2, blend_3_5(c2, c1), blend_3_5(c0, c1), c0);
     d += DST_W / 2;
   }
 }
 
 /* The last source line (blended across only) at landscape line 224, and
  * black at 225-227: positions 12-15 of each LCD line. */
-static void aspect_last_line(u16 *dst, const u16 *s)
+ALWAYS_INLINE void aspect_last_line(u16 *dst, const u16 *s, const int flip)
 {
-  u32 *d = (u32 *)(dst + DST_W - 1 - (ASPECT_TOP + 215));
+  u32 *d = (u32 *)(dst + LINE_POS(DST_W - 1 - (ASPECT_TOP + 215), 4));
   u32 x;
 
   for (x = 0; x < GBA_SCREEN_WIDTH; x += 3, s += 3)
   {
     u32 a = unpack(s[0]), b = unpack(s[1]), c = unpack(s[2]);
-    store_2_words(d, 0, pack_pair(0, a));
+    STORE_4_PIXELS(d, 0, 0, 0, a);
     d += DST_W / 2;
-    store_2_words(d, 0, pack_pair(0, blend_3_5(a, b)));
+    STORE_4_PIXELS(d, 0, 0, 0, blend_3_5(a, b));
     d += DST_W / 2;
-    store_2_words(d, 0, pack_pair(0, blend_3_5(c, b)));
+    STORE_4_PIXELS(d, 0, 0, 0, blend_3_5(c, b));
     d += DST_W / 2;
-    store_2_words(d, 0, pack_pair(0, c));
+    STORE_4_PIXELS(d, 0, 0, 0, c);
     d += DST_W / 2;
   }
 }
@@ -183,7 +198,7 @@ static void aspect_last_line(u16 *dst, const u16 *s)
  * line), turned into dst at landscape lines 12-224 (225-227 black). With
  * prev, frames are blended with the previous one, which prev holds (it gets
  * this one). */
-void nspire_blend_turn_aspect(u16 *dst, const u16 *src, u16 *prev)
+ALWAYS_INLINE void blend_turn_aspect(u16 *dst, const u16 *src, u16 *prev, const int flip)
 {
   u32 group;
 
@@ -192,21 +207,29 @@ void nspire_blend_turn_aspect(u16 *dst, const u16 *src, u16 *prev)
     const u16 *s = src + group * 3 * SRC_W;
     if (prev)
       s = mix_lines(s, prev + group * 3 * SRC_W, 3);
-    aspect_group(dst, s, DST_W - 1 - (ASPECT_TOP + group * 4 + 3));
+    aspect_group(dst, s, DST_W - 1 - (ASPECT_TOP + group * 4 + 3), flip);
   }
   src += (GBA_SCREEN_HEIGHT - 1) * SRC_W;
   if (prev)
     src = mix_lines(src, prev + (GBA_SCREEN_HEIGHT - 1) * SRC_W, 1);
-  aspect_last_line(dst, src);
+  aspect_last_line(dst, src, flip);
+}
+
+void nspire_blend_turn_aspect(u16 *dst, const u16 *src, u16 *prev)
+{
+  if (nspire_lcd_flipped)
+    blend_turn_aspect(dst, src, prev, 1);
+  else
+    blend_turn_aspect(dst, src, prev, 0);
 }
 
 /* ---- fullscreen/blended ---- */
 
 /* Source lines a1, b1, a2, b2 (s, s + SRC_W, ...) -> 6 picture lines, the
  * bottom one at position pos of each LCD line: 3 aligned words a column. */
-static void full_group(u16 *dst, const u16 *s, u32 pos)
+ALWAYS_INLINE void full_group(u16 *dst, const u16 *s, u32 pos, const int flip)
 {
-  u32 *d = (u32 *)(dst + pos);
+  u32 *d = (u32 *)(dst + LINE_POS(pos, 6));
   u32 x;
 
   for (x = 0; x < GBA_SCREEN_WIDTH; x += 3, s += 3)
@@ -223,8 +246,12 @@ static void full_group(u16 *dst, const u16 *s, u32 pos)
       u32 m1 = average_down(c1, c1 >> 16) & 0xFFFF;                           \
       u32 m2 = average_down(c2, c2 >> 16) & 0xFFFF;                           \
       /* from the bottom: b2, (a2+b2)/2, a2, b1, (a1+b1)/2, a1 */             \
-      store_3_words(d, (c2 >> 16) | (m2 << 16), (c2 & 0xFFFF) | (c1 & 0xFFFF0000u), \
-                    m1 | (c1 << 16));                                         \
+      if (flip)                                                               \
+        store_3_words(d, (c1 & 0xFFFF) | (m1 << 16), (c1 >> 16) | (c2 << 16), \
+                      m2 | (c2 & 0xFFFF0000u));                               \
+      else                                                                    \
+        store_3_words(d, (c2 >> 16) | (m2 << 16), (c2 & 0xFFFF) | (c1 & 0xFFFF0000u), \
+                      m1 | (c1 << 16));                                       \
       d += DST_W / 2;                                                         \
     }
     FULL_COLUMN(p1, p2)
@@ -237,7 +264,7 @@ static void full_group(u16 *dst, const u16 *s, u32 pos)
 
 /* The fullscreen/blended picture of src, turned into all of dst. prev as in
  * nspire_blend_turn_aspect. */
-void nspire_blend_turn_full(u16 *dst, const u16 *src, u16 *prev)
+ALWAYS_INLINE void blend_turn_full(u16 *dst, const u16 *src, u16 *prev, const int flip)
 {
   u32 group;
 
@@ -246,6 +273,14 @@ void nspire_blend_turn_full(u16 *dst, const u16 *src, u16 *prev)
     const u16 *s = src + group * 4 * SRC_W;
     if (prev)
       s = mix_lines(s, prev + group * 4 * SRC_W, 4);
-    full_group(dst, s, DST_W - 1 - (group * 6 + 5));
+    full_group(dst, s, DST_W - 1 - (group * 6 + 5), flip);
   }
+}
+
+void nspire_blend_turn_full(u16 *dst, const u16 *src, u16 *prev)
+{
+  if (nspire_lcd_flipped)
+    blend_turn_full(dst, src, prev, 1);
+  else
+    blend_turn_full(dst, src, prev, 0);
 }

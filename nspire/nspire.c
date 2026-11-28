@@ -18,18 +18,24 @@ u32 LCDTiming1;
 u32 LCDControl;
 
 int nspire_lcd_portrait;
+int nspire_lcd_flipped;
 
 /* The first SP804 dual timer runs free at 32768 Hz (as in PocketSNES and
  * nSDL); its settings are put back on exit. */
-static u32 saved_timer_load, saved_timer_control, saved_timer_clock;
+static u32 saved_timer_load, saved_timer_control, saved_timer_clock, saved_bus_disable;
 static int timer_works;
 static u32 fallback_ticks;
 
-/* The CX II LCD scans 320 lines of 240 pixels, 16-bit 5:6:5 (PL111 timing 2
- * gives the clocks per line, timing 1 the lines). Not in Ndless's
- * compatibility mode, which needs the build marked --240x320-support true. */
+/* Portrait panels (CX HW-W and later, every CX II) scan 320 lines of 240
+ * pixels. Ndless's lcd_type() knows them all; the register check (PL111 timing
+ * 2 gives the clocks per line, timing 1 the lines) is kept for Ndless older
+ * than r2004. Not in Ndless's compatibility mode, which needs the build marked
+ * --240x320-support true. */
 static int nspire_lcd_is_portrait(void)
 {
+	scr_type_t type = lcd_type();
+	if (type == SCR_240x320_565 || type == SCR_240x320_555)
+		return 1;
 	u32 clocks_per_line = ((HW_READ(HW_LCD_TIMING2) >> 16) & 0x3FF) + 1;
 	u32 lines = (HW_READ(HW_LCD_TIMING1) & 0x3FF) + 1;
 	u32 bpp = (HW_READ(HW_LCD_CONTROL) >> 1) & 7;
@@ -49,6 +55,14 @@ static void timer_init(void)
 {
 	u32 first, i;
 
+	/* On the CX the OS leaves the timer's bus clock off (nSDL turns it on the
+	 * same way): without it the timer never moved, so games ran unpaced and
+	 * frameskip never skipped. The CX II's runs as it is. */
+	if (!is_cx2)
+	{
+		saved_bus_disable = HW_READ(HW_BUS_DISABLE);
+		HW_WRITE(HW_BUS_DISABLE, saved_bus_disable & ~(1u << 11));
+	}
 	saved_timer_load = HW_READ(HW_TIMER_LOAD);
 	saved_timer_control = HW_READ(HW_TIMER_CONTROL);
 	saved_timer_clock = HW_READ(HW_TIMER_CLOCK);
@@ -69,6 +83,8 @@ static void timer_restore(void)
 	HW_WRITE(HW_TIMER_CLOCK, saved_timer_clock);
 	HW_WRITE(HW_TIMER_LOAD, saved_timer_load);
 	HW_WRITE(HW_TIMER_CONTROL, saved_timer_control);
+	if (!is_cx2)
+		HW_WRITE(HW_BUS_DISABLE, saved_bus_disable);
 }
 
 u32 nspire_ticks(void)
@@ -115,10 +131,17 @@ void nspire_init()
 	nspire_screen = screens[1];
 
 	nspire_lcd_portrait = nspire_lcd_is_portrait();
+	/* The CX's portrait panel (HW-W) scans each line the other way from the
+	 * CX II's (its MADCTL lacks the column-order bit, as in Ndless's
+	 * lcd_compat.c), which showed the CX II's pictures upside down. */
+	nspire_lcd_flipped = nspire_lcd_portrait && !is_cx2;
 	if (nspire_lcd_portrait)
 	{
-		/* Keep the OS's portrait timings and 5:6:5 format; only the buffer
-		 * address changes. Frames are written turned (nspire_turn.c). */
+		/* Keep the OS's portrait timings; only the buffer address changes,
+		 * and the format if the OS didn't leave 5:6:5 (older CX revisions).
+		 * Frames are written turned (nspire_turn.c). */
+		if (((LCDControl >> 1) & 7) != 6)
+			HW_WRITE(HW_LCD_CONTROL, (LCDControl & ~0xEu) | (6u << 1));
 		set_display_buffer(nspire_displayed_screen);
 		return;
 	}
@@ -134,7 +157,10 @@ void nspire_init()
 void nspire_restore()
 {
 	if (nspire_lcd_portrait)
+	{
 		set_display_buffer(os_screen);
+		HW_WRITE(HW_LCD_CONTROL, LCDControl);
+	}
 	else
 	{
 		HW_WRITE(HW_LCD_CONTROL, 0);

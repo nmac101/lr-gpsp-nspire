@@ -12,6 +12,7 @@ static u32 old_key;
 /* The calculator's registers: only the backlight is used here
  * (nspire_brightness.c); the tests look at what was written. */
 uint32_t unit_backlight = 120;
+int nspire_lcd_flipped;   /* nspire/nspire.c's, which the unit tests don't link */
 long unit_backlight_writes;
 
 uint32_t host_hw_read(uint32_t reg)

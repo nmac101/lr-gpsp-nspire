@@ -139,7 +139,7 @@ static int lcd_to_on_chip(void)
     {
       for (x = 0; x < 320; x++)
         for (p = 0; p < 240; p++)
-          dst[(239 - p) * 320 + x] = shown[x * 240 + p];
+          dst[(239 - p) * 320 + x] = shown[x * 240 + (nspire_lcd_flipped ? 239 - p : p)];
       /* Reading the buffer brought it into the data cache; frames written
        * into it later must go to memory, where the LCD reads them. */
       for (line = (u32)shown & ~31u; line < (u32)shown + 320 * 240 * 2; line += 32)

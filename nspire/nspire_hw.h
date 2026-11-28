@@ -15,6 +15,7 @@
 #define HW_LCD_RAW_IRQ   0xC0000020u   /* bit 2: vertical compare (once a refresh) */
 #define HW_LCD_IRQ_CLEAR 0xC0000028u
 #define HW_LCD_CURRENT   0xC000002Cu   /* the address the LCD reads now */
+#define HW_BUS_DISABLE   0x900B0018u   /* bit 11 set: the first timer gets no clock (CX) */
 #define HW_TIMER_LOAD    0x900C0000u
 #define HW_TIMER_VALUE   0x900C0004u
 #define HW_TIMER_CONTROL 0x900C0008u

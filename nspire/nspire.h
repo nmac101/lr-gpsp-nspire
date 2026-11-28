@@ -26,6 +26,10 @@ extern u16 nspire_landscape[320 * 240];
 /* Nonzero on a portrait LCD (CX II): frames go into the display buffers
  * turned, 240 pixels per line, 320 lines, 5:6:5 (see nspire_turn.c). */
 extern int nspire_lcd_portrait;
+/* Nonzero when the portrait panel scans each line the other way (the CX's,
+ * not the CX II's): every LCD line is written reversed, pixel j of a line at
+ * 239 - j, so the landscape picture isn't upside down. */
+extern int nspire_lcd_flipped;
 void nspire_init();
 void nspire_restore();
 void set_display_buffer(void* buffer);

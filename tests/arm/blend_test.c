@@ -25,6 +25,9 @@ void upscale_aspect_fast(u16 *dst, u16 *src);
 void nspire_turn_rect_555(u16 *dst, const u16 *src, u32 src_pitch, u32 x0, u32 y0, u32 w, u32 h);
 void nspire_blend_turn_aspect(u16 *dst, const u16 *src, u16 *prev);
 void nspire_blend_turn_full(u16 *dst, const u16 *src, u16 *prev);
+void nspire_turn_raw(u16 *dst, const u16 *src, u32 src_pitch);
+void nspire_turn_1x(u16 *dst, const u16 *src, u32 src_pitch);
+int nspire_lcd_flipped;   /* nspire/nspire.c's, not linked here */
 
 #define W 240
 #define H 160
@@ -335,6 +338,31 @@ int main(void)
       snprintf(name, sizeof(name), "%s: the previous frame kept, frame %d", mix ? "fullscreen" : "3:2", n + 1);
       check(!memcmp(new_mix_prev, frame, sizeof(frame)), name);
     }
+  }
+
+  /* The CX's panel: every picture with each LCD line reversed. */
+  make_frame(0);
+  for (n = 0; n < 5; n++)
+  {
+    static const char *const what[] = { "3:2", "fullscreen", "raw", "1x", "menu rect" };
+    int pass, i, ok = 1;
+    for (pass = 0; pass < 2; pass++)
+    {
+      u16 *dst = pass ? new_screen : old_screen;
+      for (i = 0; i < 240 * 320; i++)
+        dst[i] = SENTINEL;
+      nspire_lcd_flipped = pass;
+      if (n == 0) nspire_blend_turn_aspect(dst, frame, NULL);
+      if (n == 1) nspire_blend_turn_full(dst, frame, NULL);
+      if (n == 2) nspire_turn_raw(dst, frame, W);
+      if (n == 3) nspire_turn_1x(dst, frame, W);
+      if (n == 4) nspire_turn_rect_555(dst, landscape + 7 * 320 + 5, 320, 5, 7, 33, 17);
+    }
+    nspire_lcd_flipped = 0;
+    for (i = 0; i < 240 * 320; i++)
+      ok &= new_screen[i] == old_screen[i - i % 240 + 239 - i % 240];
+    snprintf(name, sizeof(name), "flipped %s: the normal picture, each line reversed", what[n]);
+    check(ok, name);
   }
 
   printf("%s: %d of %d checks passed; green differed by up to %d (of 63)\n",
