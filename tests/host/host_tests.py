@@ -1026,7 +1026,7 @@ press up
 wait 0.3
 shot option
 press enter
-wait 23
+wait 28
 shot results
 press enter
 wait 1
@@ -1040,7 +1040,7 @@ quit
     check(os.path.exists(path), "speed test: gpsp_results.txt written")
     if os.path.exists(path):
         text = open(path).read()
-        check("Normal play" in text and "nothing drawn" in text, "speed test: all three parts")
+        check("Normal play" in text and "line by line" in text, "speed test: all four parts")
 
 
 def test_hotkeys_in_menu_keys():

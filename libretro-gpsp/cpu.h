@@ -104,6 +104,11 @@ typedef enum
   /* Machine defined storage */
   REG_USERDEF       = 32,
 
+  /* -4 while scanlines wait to be drawn (nspire_video_renderer_dispatch.c),
+   * else 0: arm_stub.S adds it to pc. The last slot; the dynarec's function
+   * pointers are at REG_USERDEF on. */
+  VIDEO_PENDING     = 63,
+
   REG_MAX           = 64
 } ext_reg_numbers;
 

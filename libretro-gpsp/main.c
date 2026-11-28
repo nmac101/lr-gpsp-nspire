@@ -48,6 +48,22 @@ void rand_seed(u32 data) {
 }
 
 
+/* The Nspire has no sound output, so only a timer overflow that raises an
+ * interrupt or counts the next timer up is seen by the game at that moment.
+ * With this set (the default; the calculator's speed test measured about
+ * 4% less time running the game) the CPU isn't stopped for the others (the sound timers:
+ * hundreds of overflows a frame); they're caught up at the next stop,
+ * within a scanline. The sound FIFO's DMA then takes its cycles there, so
+ * the game's timing shifts a little (seen as a fade a frame earlier or
+ * later in Pokemon Emerald's intro). */
+u32 nspire_lazy_sound_timers = 1;
+
+static inline int timer_stops_cpu(unsigned i)
+{
+   return !nspire_lazy_sound_timers || timer[i].irq ||
+          (i != 3 && timer[i + 1].status == TIMER_CASCADE);
+}
+
 static unsigned update_timers(irq_type *irq_raised, unsigned completed_cycles)
 {
    unsigned i, ret = 0;
@@ -55,6 +71,8 @@ static unsigned update_timers(irq_type *irq_raised, unsigned completed_cycles)
    {
       if(timer[i].status == TIMER_INACTIVE)
          continue;
+
+      unsigned overflows = 0;
 
       if(timer[i].status != TIMER_CASCADE)
       {
@@ -66,26 +84,36 @@ static unsigned update_timers(irq_type *irq_raised, unsigned completed_cycles)
       if(timer[i].count > 0)
          continue;
 
-      /* irq_raised value range: IRQ_TIMER0, IRQ_TIMER1, IRQ_TIMER2, IRQ_TIMER3 */
-      if(timer[i].irq)
-         *irq_raised |= (IRQ_TIMER0 << i);
-
-      if((i != 3) && (timer[i + 1].status == TIMER_CASCADE))
+      /* Every overflow since the last update: a timer the CPU isn't stopped
+       * for (timer_stops_cpu) can have had several. */
+      do
       {
-         timer[i + 1].count--;
-         write_ioreg(REG_TMXD(i + 1), -timer[i+1].count);
-      }
+         /* irq_raised value range: IRQ_TIMER0, IRQ_TIMER1, IRQ_TIMER2, IRQ_TIMER3 */
+         if(timer[i].irq)
+            *irq_raised |= (IRQ_TIMER0 << i);
 
-      if(i < 2)
-      {
-         if(timer[i].direct_sound_channels & 0x01)
-            ret += sound_timer(timer[i].frequency_step, 0);
+         if((i != 3) && (timer[i + 1].status == TIMER_CASCADE))
+         {
+            timer[i + 1].count--;
+            write_ioreg(REG_TMXD(i + 1), -timer[i+1].count);
+         }
 
-         if(timer[i].direct_sound_channels & 0x02)
-            ret += sound_timer(timer[i].frequency_step, 1);
-      }
+         if(i < 2)
+         {
+            if(timer[i].direct_sound_channels & 0x01)
+               ret += sound_timer(timer[i].frequency_step, 0);
 
-      timer[i].count += (timer[i].reload << timer[i].prescale);
+            if(timer[i].direct_sound_channels & 0x02)
+               ret += sound_timer(timer[i].frequency_step, 1);
+         }
+
+         timer[i].count += (timer[i].reload << timer[i].prescale);
+         overflows++;
+      } while (nspire_lazy_sound_timers && timer[i].count <= 0);
+
+      /* After several, the counter the game reads is the one caught up. */
+      if (overflows > 1)
+         write_ioreg(REG_TMXD(i), -(timer[i].count >> timer[i].prescale));
    }
    return ret;
 }
@@ -287,7 +315,7 @@ u32 function_cc update_gba(int remaining_cycles)
     for (i = 0; i < 4; i++)
     {
        if (timer[i].status == TIMER_PRESCALE &&
-           timer[i].count < execute_cycles)
+           timer[i].count < execute_cycles && timer_stops_cpu(i))
           execute_cycles = timer[i].count;
     }
   } while(reg[CPU_HALT_STATE] != CPU_ACTIVE && !frame_complete);
@@ -301,6 +329,7 @@ u32 function_cc update_gba(int remaining_cycles)
 
 void reset_gba(void)
 {
+  nspire_video_discard();
   init_memory();
   init_main();
   init_cpu();

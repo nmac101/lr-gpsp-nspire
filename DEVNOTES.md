@@ -389,8 +389,9 @@ History
   pixels before when a map entry repeats. A drawn frame: 1603k -> 1350k
   instructions in SMA2, 1291k -> 1089k in Kirby, 1363k -> 961k in Emerald's
   intro; every frame of those replays (3000, 6000, 9000) hashes the same as
-  before. Not timed on a calculator. The legacy renderer is unchanged (it
-  cost the same as video.cc did before).
+  before. On the calculator it gained nothing that could be measured (see
+  below). The legacy renderer is unchanged (it cost the same as video.cc
+  did before).
 
 * 2026-11-28: the CX's timer. Its speed test read "cpu 0 MHz", 59.7 fps
   with 0.0 ms a frame and 0 fps unthrottled: the 32 kHz timer never moved
@@ -398,6 +399,33 @@ History
   `timer_init` now turns the timer's bus clock on (bit 11 of 0x900B0018
   cleared, as nSDL does) on anything but a CX II, and puts it back at exit.
   Uploaded; not confirmed on the calculator yet.
+
+* 2026-11-28, on the CX (189 MHz, the speed test, which now works there):
+  instruction counts under qemu don't say what's fast on the calculator.
+  The legacy renderer drew a frame a little faster than the video.cc with
+  16-30% fewer instructions (7.4 against 7.7 ms in Emerald), and the time
+  running the game's code went from 7.8 ms a frame with nothing drawn to
+  11.4 with every frame drawn (Kirby): the caches decide. What the speed
+  test showed, each from the same moment of a game:
+  * `nspire_lazy_sound_timers` (main.c): the CPU isn't stopped for timers
+    that raise no interrupt and count no other timer up; about 0.4 ms a
+    frame. It shifts the game's timing a little (a fade a frame earlier or
+    later in Emerald's intro), so `tests/arm/run.sh`'s recorded Emerald
+    frame may need recording again.
+  * `nspire_line_buffer` (video.cc): a scanline is drawn into a buffer in
+    the cache and copied out in bursts; drawing 8% faster in Kirby. The
+    buffer has a spare row: sprites are drawn past a line's end.
+  * `nspire_defer_drawing` (nspire_video_renderer_dispatch.c): a frame is
+    drawn in one go at its last line, each line with the display registers
+    kept for it; lines that wait are drawn before the game changes video
+    memory, the affine reference points or the video mode (`arm_stub.S`'s
+    `video_flush_if_pending`, `gba_memory.c`). Kirby, a heavy scene: 26.5
+    -> 32.7 fps with every frame drawn, drawing 12.1 -> 6.5 ms. Every frame
+    of the three replays is the same as drawn line by line, with both
+    renderers; without the flushes SMA2's and Emerald's aren't.
+  The speed test's last part draws line by line for that comparison.
+  Tried and dropped (qemu): copying tile rows drawn before on the line
+  (slower in two games of three).
 
 
 Open items and ideas

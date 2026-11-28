@@ -30,6 +30,10 @@ extern int nspire_lcd_portrait;
  * not the CX II's): every LCD line is written reversed, pixel j of a line at
  * 239 - j, so the landscape picture isn't upside down. */
 extern int nspire_lcd_flipped;
+/* nspire_video_renderer_dispatch.c: draws the scanlines that wait to be
+ * drawn, or forgets them (a state was loaded, the game reset). */
+void nspire_video_flush(void);
+void nspire_video_discard(void);
 void nspire_init();
 void nspire_restore();
 void set_display_buffer(void* buffer);

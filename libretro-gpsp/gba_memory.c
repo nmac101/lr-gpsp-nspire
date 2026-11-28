@@ -908,6 +908,19 @@ static inline s32 signext28(u32 value)
   return ret >> 4;
 }
 
+/* Scanlines that wait to be drawn (nspire_video_renderer_dispatch.c) are
+ * drawn before anything changes that they'd see and that isn't kept for each
+ * line: video memory, the affine reference points (BG2X to BG3Y: the
+ * renderer counts them on from line to line) and the video mode (it orders
+ * the sprites). The other display registers are kept for each line. */
+#define video_flush_before_memory(address)                                    \
+  if (reg[VIDEO_PENDING] && (((address) >> 24) & 0xFF) - 5u < 3u)             \
+    nspire_video_flush()
+
+#define video_flush_before_change()                                           \
+  if (reg[VIDEO_PENDING])                                                     \
+    nspire_video_flush()
+
 cpu_alert_type function_cc write_io_register16(u32 address, u32 value)
 {
   uint32_t ioreg = ((address & 0xffffff) >> 1);
@@ -916,6 +929,8 @@ cpu_alert_type function_cc write_io_register16(u32 address, u32 value)
   {
     case REG_DISPCNT:
       // Changing the lowest 3 bits might require object re-sorting
+      if ((value & 0x07) != (read_ioreg(REG_DISPCNT) & 0x07))
+        video_flush_before_change();
       reg[OAM_UPDATED] |= ((value & 0x07) != (read_ioreg(REG_DISPCNT) & 0x07));
       write_ioreg(REG_DISPCNT, value);
       break;
@@ -928,6 +943,7 @@ cpu_alert_type function_cc write_io_register16(u32 address, u32 value)
     // BG2 reference X
     case REG_BG2X_L:
     case REG_BG2X_H:
+      video_flush_before_change();
       write_ioreg(ioreg, value);
       affine_reference_x[0] = signext28(read_ioreg32(REG_BG2X_L));
       break;
@@ -935,6 +951,7 @@ cpu_alert_type function_cc write_io_register16(u32 address, u32 value)
     // BG2 reference Y
     case REG_BG2Y_L:
     case REG_BG2Y_H:
+      video_flush_before_change();
       write_ioreg(ioreg, value);
       affine_reference_y[0] = signext28(read_ioreg32(REG_BG2Y_L));
       break;
@@ -942,6 +959,7 @@ cpu_alert_type function_cc write_io_register16(u32 address, u32 value)
     // BG3 reference X
     case REG_BG3X_L:
     case REG_BG3X_H:
+      video_flush_before_change();
       write_ioreg(ioreg, value);
       affine_reference_x[1] = signext28(read_ioreg32(REG_BG3X_L));
       break;
@@ -949,6 +967,7 @@ cpu_alert_type function_cc write_io_register16(u32 address, u32 value)
     // BG3 reference Y
     case REG_BG3Y_L:
     case REG_BG3Y_H:
+      video_flush_before_change();
       write_ioreg(ioreg, value);
       affine_reference_y[1] = signext28(read_ioreg32(REG_BG3Y_L));
       break;
@@ -1635,18 +1654,21 @@ u32 function_cc read_memory32(u32 address)
 
 cpu_alert_type function_cc write_memory8(u32 address, u8 value)
 {
+  video_flush_before_memory(address);
   write_memory(8);
   return CPU_ALERT_NONE;
 }
 
 cpu_alert_type function_cc write_memory16(u32 address, u16 value)
 {
+  video_flush_before_memory(address);
   write_memory(16);
   return CPU_ALERT_NONE;
 }
 
 cpu_alert_type function_cc write_memory32(u32 address, u32 value)
 {
+  video_flush_before_memory(address);
   write_memory(32);
   return CPU_ALERT_NONE;
 }
@@ -2183,6 +2205,9 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *usedcycles)
   // the source and destination memory regions.
   u32 src_end = MIN(0x10000000, src_ptr + byte_length * dma_stride[dmach->source_direction]);
   u32 dst_end = MIN(0x10000000, dst_ptr + byte_length * dma_stride[dmach->dest_direction]);
+
+  video_flush_before_memory(dst_ptr);
+  video_flush_before_memory(dst_end);
 
   dma_region_type src_reg0 = dma_region_map[src_ptr >> 24];
   dma_region_type src_reg1 = dma_region_map[src_end >> 24];

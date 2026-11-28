@@ -2552,16 +2552,54 @@ static const u8 active_layers[] = {
   0,
 };
 
+// With this set a scanline is drawn into a small buffer kept in the data
+// cache and copied to the frame when it's finished. The ARM926EJ-S's cache
+// only takes memory in on reads: the frame's lines aren't in it, so every
+// pixel a layer stored went out to memory on its own, and layers store a
+// pixel several times over. On by default: the calculator's speed test drew
+// Kirby 8% faster with it.
+extern "C" { u32 nspire_line_buffer = 1; }
+// A row to spare, like the frame's: sprites at the right edge are drawn a few
+// pixels past a line's end.
+static u16 line_buffer[2 * 240] __attribute__((aligned(32)));
+
+// 240 pixels from the line buffer to the frame, 32 bytes a burst.
+static inline void copy_line_out(u16 *dst, const u16 *src)
+{
+#if defined(__arm__)
+  if (!((uintptr_t)dst & 3)) {
+    u32 bursts = 15;
+    __asm__ volatile (
+      "1: ldmia %1!, {r3, r4, r5, r6, r7, r8, r9, r10}\n"
+      "   stmia %0!, {r3, r4, r5, r6, r7, r8, r9, r10}\n"
+      "   subs %2, %2, #1\n"
+      "   bne 1b"
+      : "+r"(dst), "+r"(src), "+r"(bursts)
+      : : "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "cc", "memory");
+    return;
+  }
+#endif
+  memcpy(dst, src, 240 * sizeof(u16));
+}
+
 void update_scanline(void)
 {
   u32 pitch = get_screen_pitch();
   u16 dispcnt = read_ioreg(REG_DISPCNT);
   u32 vcount = read_ioreg(REG_VCOUNT);
-  u16 *screen_offset = get_screen_pixels() + (vcount * pitch);
+  u16 *frame_line = get_screen_pixels() + (vcount * pitch);
+  u16 *screen_offset = frame_line;
   u32 video_mode = dispcnt & 0x07;
 
   if(skip_next_frame)
     return;
+
+  if (nspire_line_buffer) {
+    // A read of each of its cache lines brings back any that were pushed out.
+    for (u32 i = 0; i < 240; i += 16)
+      (void)*(volatile u16 *)&line_buffer[i];
+    screen_offset = line_buffer;
+  }
 
   // If OAM has been modified since the last scanline has been updated then
   // reorder and reprofile the OBJ lists.
@@ -2578,6 +2616,9 @@ void update_scanline(void)
     memset(screen_offset, 0xff, 240*sizeof(u16));
   else
     render_scanline_window(screen_offset);
+
+  if (screen_offset != frame_line)
+    copy_line_out(frame_line, line_buffer);
 
   // Mode 0 does not use any affine params at all.
   if (video_mode) {

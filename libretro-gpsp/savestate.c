@@ -155,6 +155,7 @@ bool gba_load_state(const void* src)
 
   instruction_count = 0;
   reg[OAM_UPDATED] = 1;
+  nspire_video_discard();
 
   return true;
 }

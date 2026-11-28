@@ -41,6 +41,7 @@ _##symbol:
 #define REG_V_FLAG        (23 * 4)
 #define REG_SLEEP_CYCLES  (24 * 4)
 #define OAM_UPDATED       (25 * 4)
+#define VIDEO_PENDING     (63 * 4)
 
 #define CPU_ALERT_HALT    (1 << 0)
 #define CPU_ALERT_SMC     (1 << 1)
@@ -149,6 +150,25 @@ _##symbol:
   ldr reg_flags, [reg_base, #REG_CPSR]                                       ;\
   msr cpsr_f, reg_flags                                                      ;\
 
+
+@ Before a store to video memory (VRAM, palette, OAM): scanlines that wait to
+@ be drawn (nspire_video_renderer_dispatch.c) are drawn first, as they saw
+@ the memory before this store. reg[VIDEO_PENDING] is 0, or -4 while lines
+@ wait: added to pc it reaches the branch, or passes it. No flags change. The
+@ store's stub puts video_flush_tail() after its return.
+@ r2 is free in the store stubs; r0, r1, lr and the flags are kept.
+
+#define video_flush_if_pending()                                             ;\
+  ldr r2, [reg_base, #VIDEO_PENDING]                                         ;\
+  add pc, pc, r2                          /* 0: two on; -4: the branch     */;\
+  b 7f                                                                       ;\
+8:                                                                           ;\
+
+#define video_flush_tail()                                                   ;\
+7:                                                                           ;\
+  mov r2, lr                                                                 ;\
+  bl video_flush_stub                                                        ;\
+  b 8b                                                                       ;\
 
 #define save_flags()                                                         ;\
   mrs reg_flags, cpsr                                                        ;\
@@ -534,6 +554,7 @@ ext_store_ewram_u##store_type:                                               ;\
   add pc, lr, #4                          /* return                        */;\
                                                                              ;\
 ext_store_vram_u##store_type:                                                ;\
+  video_flush_if_pending()                                                   ;\
   save_flags()                                                               ;\
   mask_addr_bus16_##store_type(17)        /* Mask to mirror memory (+align)*/;\
   dup##store_type(r1)                     /* Duplicate byte if necessary   */;\
@@ -543,14 +564,17 @@ ext_store_vram_u##store_type:                                                ;\
   restore_flags()                                                            ;\
   str_op16 r1, [r0, r2]                   /* store data                    */;\
   add pc, lr, #4                          /* return                        */;\
+  video_flush_tail()                                                         ;\
                                                                              ;\
 ext_store_oam_ram_u##store_type:                                             ;\
+  video_flush_if_pending()                                                   ;\
   mask_addr_bus16_##store_type(10)        /* Mask to mirror memory (+align)*/;\
   dup##store_type(r1)                     /* Duplicate byte if necessary   */;\
   add r2, reg_base, #OAM_RAM_OFF          /* r2 = oam ram base             */;\
   str_op16 r1, [r0, r2]                   /* store data                    */;\
   str r2, [reg_base, #OAM_UPDATED]        /* write non zero to signal      */;\
   add pc, lr, #4                          /* return                        */;\
+  video_flush_tail()                                                         ;\
                                                                              ;\
 3: /* Flush RAM cache and "resume" execution via re-compile */               ;\
   ldr r0, [lr]                            /* load PC                       */;\
@@ -591,6 +615,7 @@ ext_store_palette_u8:
   bic r1, r1, #0xff00                     // Duplicate the byte
   orr r1, r1, lsl #8
 ext_store_palette_u16:
+  video_flush_if_pending()
   mask_addr_16(10)                        // Accesses are always 16 bit
   add r2, reg_base, #PAL_RAM_OFF          // r2 = palette base
   strh r1, [r0, r2]                       // store data
@@ -604,10 +629,12 @@ ext_store_palette_u16:
   add r1, reg_base, #PAL_CONV_OFF         // r1 = converted palette ram
   strh r2, [r0, r1]                       // Converted value write (r2)
   add pc, lr, #4                          // return
+  video_flush_tail()
 
 ext_store_palette_u32_safe:
   sub lr, lr, #4
 ext_store_palette_u32:
+  video_flush_if_pending()
   mask_addr_32(10)                        // Accesses are always 16 bit
   add r2, reg_base, #PAL_RAM_OFF          // r2 = palette base
   str r1, [r0, r2]                        // store data
@@ -631,6 +658,20 @@ ext_store_palette_u32:
   strh r9, [r0, r2]                       // Write second halfword
 
   add pc, lr, #4                          // return
+  video_flush_tail()
+
+@ Draws the scanlines that wait (video_flush_if_pending). r2 is the store's
+@ lr; every register the store was given and the flags come back as they
+@ were. r9 holds flags in the stubs and C keeps it; 8 words keep sp aligned.
+
+video_flush_stub:
+  mrs r9, cpsr
+  stmdb sp!, {r2, lr}                     @ the store's lr, then where to go on
+  stmdb sp!, {r0, r1, r3, r4, r5, r12}
+  bl nspire_video_flush
+  ldmia sp!, {r0, r1, r3, r4, r5, r12}
+  msr cpsr_f, r9
+  ldmia sp!, {lr, pc}
 
 
 @ This is a store that is executed in a strm case (so no SMC checks in-between)
@@ -655,6 +696,7 @@ ext_store_ewram_u32_safe:
   bx lr                                   @ Return
 
 ext_store_vram_u32_safe:
+  video_flush_if_pending()
   mask_addr_8(17)                         @ Mask to mirror memory (no need to align!)
   save_flags()
   add r2, reg_base, #VRAM_OFF             @ r2 = vram base
@@ -663,13 +705,16 @@ ext_store_vram_u32_safe:
   str r1, [r0, r2]                        @ store data
   restore_flags()
   bx lr                                   @ Return
+  video_flush_tail()
 
 ext_store_oam_ram_u32_safe:
+  video_flush_if_pending()
   mask_addr_8(10)                         @ Mask to mirror memory (no need to align!)
   add r2, reg_base, #OAM_RAM_OFF          @ r2 = oam ram base
   str r1, [r0, r2]                        @ store data
   str r2, [reg_base, #OAM_UPDATED]        @ store anything non zero here
   bx lr                                   @ Return
+  video_flush_tail()
 
 
 write_epilogue:

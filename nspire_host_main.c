@@ -601,13 +601,20 @@ struct speed_test_part
   const char *name;
   enum nspire_pace_mode pace;
   u32 seconds;
+  u32 defer;   /* nspire_defer_drawing (nspire_video_renderer_dispatch.c) */
 };
 
+extern u32 nspire_defer_drawing;
+
+/* The last one draws each line when the game reaches it, as gpSP did, from
+ * the same moment of the game: what drawing a frame in one go gains on this
+ * calculator (its caches decide, and qemu has none). */
 static const struct speed_test_part speed_test_parts[] =
 {
-  { "Normal play, frameskip off", PACE_NORMAL, 10 },
-  { "No speed limit, every frame drawn", PACE_UNCAPPED_DRAW_ALL, 5 },
-  { "No speed limit, nothing drawn", PACE_UNCAPPED_DRAW_NONE, 5 },
+  { "Normal play, frameskip off", PACE_NORMAL, 10, 1 },
+  { "No limit, all drawn", PACE_UNCAPPED_DRAW_ALL, 5, 1 },
+  { "No limit, nothing drawn", PACE_UNCAPPED_DRAW_NONE, 5, 1 },
+  { "No limit, all drawn, line by line", PACE_UNCAPPED_DRAW_ALL, 5, 0 },
 };
 
 #define SPEED_TEST_PARTS (int)(sizeof(speed_test_parts) / sizeof(speed_test_parts[0]))
@@ -622,6 +629,7 @@ void nspire_speed_test(void)
   void *snapshot;
   u32 saved_type = current_frameskip_type;
   u32 saved_value = frameskip_value, saved_fps = nspire_fps_overlay, saved_sync = synchronize_flag;
+  u32 saved_defer = nspire_defer_drawing;
   u32 mhz;
   int done = 0, stopped = 0, i;
   char path[600], line[300];
@@ -652,6 +660,7 @@ void nspire_speed_test(void)
     current_frameskip_type = no_frameskip;
     nspire_fps_overlay = 2;
     nspire_pace = part->pace;
+    nspire_defer_drawing = part->defer;
     nspire_osd_message("Speed test %d/%d (esc stops it)", i + 1, SPEED_TEST_PARTS);
     nspire_reset_timing();
     nspire_perf_on = 1;
@@ -680,6 +689,7 @@ void nspire_speed_test(void)
   in_speed_test = 0;
   nspire_bad_jump = 0;
   nspire_pace = PACE_NORMAL;
+  nspire_defer_drawing = saved_defer;
   current_frameskip_type = saved_type;
   frameskip_value = saved_value;
   nspire_fps_overlay = saved_fps;

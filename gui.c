@@ -2235,7 +2235,7 @@ u32 menu(u16 *original_screen)
 #endif
 #if defined(NSPIRE_LIBRETRO)
     action_option(menu_speed_test, NULL, "Run speed test",
-     "Runs the game from here for 20 seconds, three\n"
+     "Runs the game from here for 25 seconds, four\n"
      "ways, and shows where the time goes; then it's\n"
      "put back. Results: gpsp_results.txt.", 13),
     submenu_option(NULL, "Back", "Return to the main menu.", 15)
