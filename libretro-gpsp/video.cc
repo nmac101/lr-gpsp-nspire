@@ -287,67 +287,192 @@ static inline void rend_part_tile_Nbpp(u32 bg_comb, u32 px_comb,
   }
 }
 
-// Same as above, but optimized for full tiles. Skip comments here.
-template<typename dtype, rendtype rdtype, bool is8bpp, bool isbase, bool hflip>
-static inline void render_tile_Nbpp(
+// A constant the compiler keeps in a register instead of folding it into each
+// use: "and r, mask, pixels, lsr #n" is then one ARM instruction a pixel, not
+// a shift and an AND.
+static inline u32 in_register(u32 value) {
+#if defined(__GNUC__)
+  __asm__("" : "+r"(value));
+#endif
+  return value;
+}
+
+static inline const u8 *ptr_in_register(const u8 *value) {
+#if defined(__GNUC__)
+  __asm__("" : "+r"(value));
+#endif
+  return value;
+}
+
+// One row of a 4bpp tile, tilepix being its 8 pixels (not all transparent).
+// nibmask is in_register(0x1E) for FULLCOLOR (a color's byte offset in its
+// 16-color palette), in_register(0xF) otherwise; bgcolor is paltbl[0].
+template<typename dtype, rendtype rdtype, bool isbase, bool hflip>
+static inline void render_tile_row_4bpp(
+  u32 bg_comb, u32 px_comb, dtype *dest_ptr, u32 tile, u32 tilepix,
+  const u16 *paltbl, const u32 bgcolor, const u32 nibmask
+) {
+  u16 tilepal = (tile >> 12) << 4;
+  u16 pxflg = px_comb | tilepal;
+  const u16 *subpal = &paltbl[tilepal];
+  if (rdtype == FULLCOLOR) {
+    // Three or four instructions a pixel on ARM: the color's offset in the
+    // palette, its load and its store, conditional where the pixel is
+    // transparent. The palette's address is computed once, not per pixel.
+    const u8 *palbytes = ptr_in_register((const u8 *)subpal);
+    for (u32 i = 0; i < 8; i++) {
+      const u32 n = hflip ? 7 - i : i;
+      const u32 off = (n ? tilepix >> (n * 4 - 1) : tilepix << 1) & nibmask;
+      if (isbase)
+        dest_ptr[i] = off ? *(const u16 *)(palbytes + off) : (u16)bgcolor;
+      else if (off)
+        dest_ptr[i] = *(const u16 *)(palbytes + off);
+    }
+  } else if (rdtype == INDXCOLOR) {
+    for (u32 i = 0; i < 8; i++) {
+      const u32 pval = (tilepix >> ((hflip ? 7 - i : i) * 4)) & nibmask;
+      if (isbase)
+        dest_ptr[i] = pval ? (pxflg | pval) : (0 | bg_comb);
+      else if (pval)
+        dest_ptr[i] = pxflg | pval;
+    }
+  } else {
+    for (u32 i = 0; i < 8; i++, dest_ptr++) {
+      u8 pval = (hflip ? (tilepix >> ((7-i)*4)) : (tilepix >> (i*4))) & 0xF;
+      if (pval) {
+        if (rdtype == STCKCOLOR)
+          *dest_ptr = pxflg | pval | ((isbase ? bg_comb : *dest_ptr) << 16);
+      }
+      else if (isbase) {
+        *dest_ptr = 0 | bg_comb;
+      }
+    }
+  }
+}
+
+// Same as rend_part_tile_Nbpp, but for full 8bpp tiles. Skip comments here.
+template<typename dtype, rendtype rdtype, bool isbase, bool hflip>
+static inline void render_tile_8bpp(
   u32 bg_comb, u32 px_comb, dtype *dest_ptr, u16 tile,
   const u8 *tile_base, int vertical_pixel_flip, const u16 *paltbl
 ) {
-  const u8 *tile_ptr = &tile_base[(tile & 0x3FF) * (is8bpp ? 64 : 32)];
+  const u8 *tile_ptr = &tile_base[(tile & 0x3FF) * 64];
   u16 bgcolor = paltbl[0];
 
   if (tile & 0x800)
     tile_ptr += vertical_pixel_flip;
 
-  if (is8bpp) {
-    for (u32 j = 0; j < 2; j++) {
-      u32 tilepix = eswap32(((u32*)tile_ptr)[hflip ? 1-j : j]);
-      if (tilepix) {
-        for (u32 i = 0; i < 4; i++, dest_ptr++) {
-          u8 pval = hflip ? (tilepix >> (24 - i*8)) : (tilepix >> (i*8));
-          if (pval) {
-            if (rdtype == FULLCOLOR)
-              *dest_ptr = paltbl[pval];
-            else if (rdtype == INDXCOLOR)
-              *dest_ptr = pval | px_comb;  // Add combine flags
-            else if (rdtype == STCKCOLOR)
-              *dest_ptr = pval | px_comb | ((isbase ? bg_comb : *dest_ptr) << 16);
-          }
-          else if (isbase) {
-            *dest_ptr = (rdtype == FULLCOLOR) ? bgcolor : 0 | bg_comb;
-          }
-        }
-      } else {
-        for (u32 i = 0; i < 4; i++, dest_ptr++)
-          if (isbase)
-            *dest_ptr = (rdtype == FULLCOLOR) ? bgcolor : 0 | bg_comb;
-      }
-    }
-  } else {
-    u32 tilepix = eswap32(*(u32*)tile_ptr);
-    if (tilepix) {  // We can skip it all if the row is transparent
-      u16 tilepal = (tile >> 12) << 4;
-      u16 pxflg = px_comb | tilepal;
-      const u16 *subpal = &paltbl[tilepal];
-      for (u32 i = 0; i < 8; i++, dest_ptr++) {
-        u8 pval = (hflip ? (tilepix >> ((7-i)*4)) : (tilepix >> (i*4))) & 0xF;
+  for (u32 j = 0; j < 2; j++) {
+    u32 tilepix = eswap32(((u32*)tile_ptr)[hflip ? 1-j : j]);
+    if (tilepix) {
+      for (u32 i = 0; i < 4; i++, dest_ptr++) {
+        u8 pval = hflip ? (tilepix >> (24 - i*8)) : (tilepix >> (i*8));
         if (pval) {
           if (rdtype == FULLCOLOR)
-            *dest_ptr = subpal[pval];
+            *dest_ptr = paltbl[pval];
           else if (rdtype == INDXCOLOR)
-            *dest_ptr = pxflg | pval;
+            *dest_ptr = pval | px_comb;  // Add combine flags
           else if (rdtype == STCKCOLOR)
-            *dest_ptr = pxflg | pval | ((isbase ? bg_comb : *dest_ptr) << 16);
+            *dest_ptr = pval | px_comb | ((isbase ? bg_comb : *dest_ptr) << 16);
         }
         else if (isbase) {
           *dest_ptr = (rdtype == FULLCOLOR) ? bgcolor : 0 | bg_comb;
         }
       }
-    } else if (isbase) {
-      // In this case we simply fill the pixels with background pixels
-      for (u32 i = 0; i < 8; i++, dest_ptr++)
-        *dest_ptr = (rdtype == FULLCOLOR) ? bgcolor : 0 | bg_comb;
+    } else {
+      for (u32 i = 0; i < 4; i++, dest_ptr++)
+        if (isbase)
+          *dest_ptr = (rdtype == FULLCOLOR) ? bgcolor : 0 | bg_comb;
     }
+  }
+}
+
+// Words that may overlay pixels of any type.
+typedef u32 __attribute__((may_alias)) u32_pixels;
+
+// The 8 pixels at dest_ptr become a copy of the 8 before them.
+template<typename dtype>
+static inline void repeat_8_pixels(dtype *dest_ptr) {
+  if (sizeof(dtype) == 2 && !((uintptr_t)dest_ptr & 2)) {
+    u32_pixels *w = (u32_pixels *)dest_ptr;
+    u32 a = w[-4], b = w[-3], c = w[-2], d = w[-1];
+    w[0] = a; w[1] = b; w[2] = c; w[3] = d;
+  } else {
+    for (u32 j = 0; j < 8; j++)
+      dest_ptr[j] = dest_ptr[j - 8];
+  }
+}
+
+// A run of full tiles, from map_ptr on.
+template<typename dtype, rendtype rdtype, bool is8bpp, bool isbase>
+static inline void render_tile_run(
+  u32 bg_comb, u32 px_comb, dtype *dest_ptr, const u16 *map_ptr, u32 count,
+  const u8 *tile_base, int vertical_pixel_flip, const u16 *paltbl,
+  const u32 bgcolor, const u32 nibmask
+) {
+  if (is8bpp) {
+    for (u32 i = 0; i < count; i++, dest_ptr += 8) {
+      u16 tile = eswap16(*map_ptr++);
+      if (tile & 0x400)   // Tile horizontal flip
+        render_tile_8bpp<dtype, rdtype, isbase, true>(
+          bg_comb, px_comb, dest_ptr, tile, tile_base, vertical_pixel_flip, paltbl);
+      else
+        render_tile_8bpp<dtype, rdtype, isbase, false>(
+          bg_comb, px_comb, dest_ptr, tile, tile_base, vertical_pixel_flip, paltbl);
+    }
+    return;
+  }
+
+  if (isbase) {
+    // The lowest layer draws every pixel, so a map entry equal to the one
+    // before it (sky, ground, water) gives the same 8 pixels again: they are
+    // copied. No map entry is 0x10000.
+    u32 last_tile = 0x10000;
+    for (u32 i = 0; i < count; i++, dest_ptr += 8) {
+      u32 tile = eswap16(*map_ptr++);
+      if (tile == last_tile) {
+        repeat_8_pixels<dtype>(dest_ptr);
+        continue;
+      }
+      last_tile = tile;
+      const u8 *tile_ptr = &tile_base[(tile & 0x3FF) * 32];
+      if (tile & 0x800)
+        tile_ptr += vertical_pixel_flip;
+      u32 tilepix = eswap32(*(u32*)tile_ptr);
+      if (!tilepix) {
+        // The row is transparent: the backdrop shows.
+        for (u32 j = 0; j < 8; j++)
+          dest_ptr[j] = (rdtype == FULLCOLOR) ? bgcolor : 0 | bg_comb;
+      } else if (tile & 0x400)   // Tile horizontal flip
+        render_tile_row_4bpp<dtype, rdtype, true, true>(
+          bg_comb, px_comb, dest_ptr, tile, tilepix, paltbl, bgcolor, nibmask);
+      else
+        render_tile_row_4bpp<dtype, rdtype, true, false>(
+          bg_comb, px_comb, dest_ptr, tile, tilepix, paltbl, bgcolor, nibmask);
+    }
+    return;
+  }
+
+  // Layers above are often mostly empty (the same blank tile over and
+  // over): the last map entry whose row was transparent is remembered, so
+  // the next ones are skipped without looking at their pixels.
+  u32 empty_tile = 0x10000;
+  for (u32 i = 0; i < count; i++, dest_ptr += 8) {
+    u32 tile = eswap16(*map_ptr++);
+    if (tile == empty_tile)
+      continue;
+    const u8 *tile_ptr = &tile_base[(tile & 0x3FF) * 32];
+    if (tile & 0x800)
+      tile_ptr += vertical_pixel_flip;
+    u32 tilepix = eswap32(*(u32*)tile_ptr);
+    if (!tilepix)
+      empty_tile = tile;
+    else if (tile & 0x400)   // Tile horizontal flip
+      render_tile_row_4bpp<dtype, rdtype, false, true>(
+        bg_comb, px_comb, dest_ptr, tile, tilepix, paltbl, bgcolor, nibmask);
+    else
+      render_tile_row_4bpp<dtype, rdtype, false, false>(
+        bg_comb, px_comb, dest_ptr, tile, tilepix, paltbl, bgcolor, nibmask);
   }
 }
 
@@ -421,6 +546,8 @@ static void render_scanline_text_fast(u32 layer,
 
   u32 tile_hoff = hoffset & 7;
   u32 partial_hcnt = 8 - tile_hoff;
+  const u32 bgcolor = paltbl[0];
+  const u32 nibmask = in_register(rdtype == FULLCOLOR ? 0x1E : 0xF);
 
   if (tile_hoff) {
     // First partial tile, only right side is visible.
@@ -446,15 +573,10 @@ static void render_scanline_text_fast(u32 layer,
   // Now render full tiles
   u32 todraw = MIN(end, pixel_run) >> 3;
 
-  for (u32 i = 0; i < todraw; i++, dest_ptr += 8) {
-    u16 tile = eswap16(*map_ptr++);
-    if (tile & 0x400)   // Tile horizontal flip
-      render_tile_Nbpp<stype, rdtype, is8bpp, isbase, true>(
-        bg_comb, px_comb, dest_ptr, tile, tile_base, vflip_off, paltbl);
-    else
-      render_tile_Nbpp<stype, rdtype, is8bpp, isbase, false>(
-        bg_comb, px_comb, dest_ptr, tile, tile_base, vflip_off, paltbl);
-  }
+  render_tile_run<stype, rdtype, is8bpp, isbase>(
+    bg_comb, px_comb, dest_ptr, map_ptr, todraw, tile_base, vflip_off, paltbl, bgcolor, nibmask);
+  dest_ptr += todraw * 8;
+  map_ptr += todraw;
 
   end -= todraw * 8;
   pixel_run -= todraw * 8;
@@ -467,15 +589,10 @@ static void render_scanline_text_fast(u32 layer,
     map_ptr = second_ptr;
 
   todraw = end >> 3;
-  for (u32 i = 0; i < todraw; i++, dest_ptr += 8) {
-    u16 tile = eswap16(*map_ptr++);
-    if (tile & 0x400)   // Tile horizontal flip
-      render_tile_Nbpp<stype, rdtype, is8bpp, isbase, true>(
-        bg_comb, px_comb, dest_ptr, tile, tile_base, vflip_off, paltbl);
-    else
-      render_tile_Nbpp<stype, rdtype, is8bpp, isbase, false>(
-        bg_comb, px_comb, dest_ptr, tile, tile_base, vflip_off, paltbl);
-  }
+  render_tile_run<stype, rdtype, is8bpp, isbase>(
+    bg_comb, px_comb, dest_ptr, map_ptr, todraw, tile_base, vflip_off, paltbl, bgcolor, nibmask);
+  dest_ptr += todraw * 8;
+  map_ptr += todraw;
 
   end -= todraw * 8;
 

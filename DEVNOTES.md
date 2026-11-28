@@ -368,6 +368,37 @@ History
   ROM; a game that jumps where no code can run now stops with a message
   instead of crashing the calculator.
 
+* 2026-11-28: the CX's portrait LCD (HW-W, not a CX II; seen on one: USB
+  0451:e012, Ndless 4.5.0). `nspire_lcd_is_portrait` asks Ndless's
+  `lcd_type()` first. That panel scans each LCD line the other way
+  (`nspire_lcd_flipped`, set for a portrait LCD that isn't a CX II): every
+  turning routine is compiled twice, flip a constant in each, so neither
+  pays for the other (a first version that mirrored each store cost 25-50%
+  more instructions a frame, on both panels). The owner reported the
+  picture upside down without the flip and mirrored with a 180-degree
+  turn; the line-reversed build hasn't been confirmed on the calculator.
+* 2026-11-28: video.cc's 4bpp text layers, by counting instructions under
+  qemu (`qemu-arm -d in_asm,exec,nochain`, blocks weighted by their length,
+  between two calls of `execute_arm_translate`; replays from power-on of
+  Super Mario Advance 2, Kirby & the Amazing Mirror and Pokemon Emerald).
+  Drawing was about 55% of a drawn frame's instructions, most of it in
+  `render_scanline_text`. Now: a full tile's pixels take 3-4 instructions
+  each (were 7; `in_register` keeps the nibble mask in a register), a map
+  entry whose row was transparent is remembered so the same blank tile is
+  skipped in 6 instructions (was 14), and the lowest layer copies the 8
+  pixels before when a map entry repeats. A drawn frame: 1603k -> 1350k
+  instructions in SMA2, 1291k -> 1089k in Kirby, 1363k -> 961k in Emerald's
+  intro; every frame of those replays (3000, 6000, 9000) hashes the same as
+  before. Not timed on a calculator. The legacy renderer is unchanged (it
+  cost the same as video.cc did before).
+
+* 2026-11-28: the CX's timer. Its speed test read "cpu 0 MHz", 59.7 fps
+  with 0.0 ms a frame and 0 fps unthrottled: the 32 kHz timer never moved
+  (`timer_works` 0), so games ran unpaced and frameskip never skipped.
+  `timer_init` now turns the timer's bus clock on (bit 11 of 0x900B0018
+  cleared, as nSDL does) on anything but a CX II, and puts it back at exit.
+  Uploaded; not confirmed on the calculator yet.
+
 
 Open items and ideas
 --------------------
