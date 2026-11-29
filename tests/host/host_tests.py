@@ -1580,7 +1580,7 @@ quit
         f.write("1 1\n")
     r.run("wait 5\nquit\n")
     text = open(r.save("gpsp_autotest_results.txt.tns")).read()
-    check("speed 3: froze" in text, "autotest: the speed that froze is noted: %r" % text)
+    check("speed 3 (00000000): froze" in text, "autotest: the speed that froze is noted: %r" % text)
     check(not os.path.exists(r.save("gpsp_autotest.txt.tns")), "autotest: and the job ends")
 
 
