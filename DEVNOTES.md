@@ -447,6 +447,17 @@ History
   The owner's Nover setting was 189 MHz with the bus at 94 MHz (PLL 378 / 2
   / 2), above that limit. Not run on a calculator yet.
 
+* 2026-11-29: the CX's clock can't be switched from gpSP. The automatic test
+  (`gpsp_autotest.txt.tns`, nspire_host_main.c) tried 192-240 MHz with the
+  PLL at the CPU's speed, 189 MHz as Nover sets it, Nover's exact register
+  value and the OS's own speed with another bus divisor: each froze the
+  calculator at the switch, also with the first timer, its bus clock and the
+  LCD buffer as the OS left them. Written with interrupts off and no
+  msleep, the register changed and the clock didn't. Nover's own binary does
+  the same writes and works. So the CX line of "CPU speed" only says
+  calculator's; Nover before gpSP gives 189 MHz (Kirby 45 fps against 36 at
+  the OS's 156). The earlier note's CX speeds are gone.
+
 
 Open items and ideas
 --------------------
