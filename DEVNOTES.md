@@ -435,6 +435,18 @@ History
   every replayed frame the same. The program is 72 KB bigger. Plain `make`
   builds without it. Not timed on a calculator yet.
 
+* 2026-11-29: the profile-guided build on the CX, Kirby from one state: 1-3%
+  (42.9 against 41.8 fps with every frame drawn), about what two runs of
+  the same build differ by.
+* 2026-11-29: "CPU speed" on the CX (`nspire_clock.c`, after Nover's
+  source): 192 to 240 MHz in 6 MHz steps while a game runs, the PLL at the
+  CPU's speed and the AHB bus at 78 MHz or less (Nover's limit: the flash is
+  on it). The calculator's own setting comes back in menus, for saving and
+  at exit, as on the CX II, with the same marker file. A value is only
+  written if it decodes to the speed asked for and a bus of 22 to 78 MHz.
+  The owner's Nover setting was 189 MHz with the bus at 94 MHz (PLL 378 / 2
+  / 2), above that limit. Not run on a calculator yet.
+
 
 Open items and ideas
 --------------------

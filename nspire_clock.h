@@ -1,11 +1,12 @@
-/* The CX II's CPU speed (nspire_clock.c): the "CPU speed" setting raises the
+/* The CX II's and the CX's CPU speed (nspire_clock.c): the "CPU speed" setting raises the
  * clock while a game runs; menus, the file browser and saving run at the
  * calculator's own speed. */
 #ifndef NSPIRE_CLOCK_H
 #define NSPIRE_CLOCK_H
 
 /* nspire_cpu_speed: 0 normal, then 408 to 504 MHz in 12 MHz steps (the
- * multiplier of the 12 MHz clock, 34 to 42), as in PocketSNES. */
+ * multiplier of the 12 MHz clock, 34 to 42), as in PocketSNES; on a CX 192
+ * to 240 MHz in 6 MHz steps. */
 #define CPU_SPEEDS 10
 
 /* At startup: if a raised speed froze the calculator last time (its marker

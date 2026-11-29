@@ -2066,6 +2066,8 @@ u32 menu(u16 *original_screen)
    "8", "9", "10 (brightest)" };
   u8 *cpu_speed_options[] = { "normal", "408 MHz", "420 MHz", "432 MHz", "444 MHz", "456 MHz",
    "468 MHz", "480 MHz", "492 MHz", "504 MHz" };
+  u8 *cx_speed_options[] = { "normal", "192 MHz", "198 MHz", "204 MHz", "210 MHz", "216 MHz",
+   "222 MHz", "228 MHz", "234 MHz", "240 MHz" };
   u8 *off_on_options[] = { "off", "on" };
 #endif
 
@@ -2400,11 +2402,15 @@ u32 menu(u16 *original_screen)
      "Partial SMC: code a game rewrites in RAM is\n"
      "retranslated alone (faster). Classic: all of it\n"
      "is flushed, as in old gpSP (slower).", 7),
-    string_selection_option(NULL, "CPU speed (CX II)", cpu_speed_options,
+    string_selection_option(NULL, "CPU speed", is_cx2 ? cpu_speed_options : cx_speed_options,
      &nspire_cpu_speed, CPU_SPEEDS,
+     is_cx2 ?
      "Raised while a game runs; normal is 396 MHz (288\n"
      "on USB). Try 432 first: faster ones can freeze.\n"
-     "A speed that froze goes back to normal next start.", 9),
+     "A speed that froze goes back to normal next start." :
+     "CX: raised while a game runs; normal is 132 MHz,\n"
+     "or what Nover set. Go up a step at a time: too\n"
+     "fast freezes it, and normal comes back next start.", 9),
     submenu_option(NULL, "Back", "Return to the main menu.", 13)
   };
 

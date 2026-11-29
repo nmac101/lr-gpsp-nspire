@@ -35,6 +35,7 @@ typedef enum { SCR_TYPE_INVALID = -1, SCR_320x240_565 = 0, SCR_240x320_565 = 2, 
 #define lcd_type() SCR_TYPE_INVALID
 
 #define is_classic 0
+#define has_colors 1
 #define is_cx2 1
 
 #endif

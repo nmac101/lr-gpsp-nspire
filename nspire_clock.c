@@ -55,6 +55,44 @@ extern const u8 clock_switch_code[], clock_switch_code_end[];
 
 static const int multipliers[CPU_SPEEDS] = { 0, 34, 35, 36, 37, 38, 39, 40, 41, 42 };
 
+/* The CX (and CM; not the CX II), as Nover does it (Critor, tiplanet.org):
+ * 0x900B0000 holds the PLL's frequency in 6 MHz steps (bits 15-20; bit 8
+ * set means 48 MHz instead), the CPU's divisor (bits 1-7, times 2 unless
+ * bits 21-22 are 01) and the AHB bus's divisor of the CPU clock, less one
+ * (bits 12-14); writing 4 to 0x900B000C makes it take them. Here the PLL
+ * runs at the CPU's speed (divisor 1), and the bus, which the flash memory
+ * is on, is kept at 78 MHz or less: Nover's limit, above which the flash can
+ * be read and written wrongly. */
+#define CX_CLOCK      (*(volatile u32 *)0x900B0000)
+#define CX_CLOCK_SET  (*(volatile u32 *)0x900B000C)
+#define CX_CLOCK_BITS 0x007FF1FEu
+#define CX_AHB_MAX    78
+#define is_cx         (has_colors && !is_cx2)
+
+static const int cx_speeds[CPU_SPEEDS] = { 0, 192, 198, 204, 210, 216, 222, 228, 234, 240 };
+
+static u32 cx_cpu_mhz(u32 value)
+{
+  u32 base = (value & 0x100) ? 48 : 6 * ((value >> 15) & 0x3F);
+  u32 divisor = 2 * ((value >> 1) & 0x7F);
+  if (((value >> 21) & 3) == 1)
+    divisor /= 2;
+  return divisor ? base / divisor : 0;
+}
+
+static u32 cx_ahb_mhz(u32 value)
+{
+  return cx_cpu_mhz(value) / (((value >> 12) & 7) + 1);
+}
+
+/* The register for a CPU speed, a multiple of 6 MHz. */
+static u32 cx_clock_value(u32 os_value, u32 mhz)
+{
+  u32 ahb_divisor = (mhz + CX_AHB_MAX - 1) / CX_AHB_MAX;
+  return (os_value & ~CX_CLOCK_BITS) | ((ahb_divisor - 1) << 12) | (1u << 1) | ((mhz / 6) << 15) |
+         (1u << 21);
+}
+
 char nspire_clock_crashed_rom[512];
 static int crashed;               /* a raised speed froze the calculator last time */
 
@@ -103,10 +141,10 @@ static u32 measure_mhz(u32 loops)
 
 #define QUICK_LOOPS 4000000   /* 16 million cycles: about 40 ms, to within 0.1% */
 
-/* Within 2% of 12 MHz times the multiplier. */
+/* Within 2% of 12 MHz times the multiplier (the CX: of the speed itself). */
 static int clock_matches(u32 mhz, int multiplier)
 {
-  u32 want = (u32)multiplier * 12;
+  u32 want = is_cx2 ? (u32)multiplier * 12 : (u32)multiplier;
   return mhz * 50 >= want * 49 && mhz * 50 <= want * 51;
 }
 
@@ -228,11 +266,63 @@ static u32 clock_now_mhz(void)
   return clock_mhz ? clock_mhz : (u32)CLOCK_MULTIPLIER(CLOCK_CONTROL) * 12;
 }
 
+static u32 cx_switch(u32 value)
+{
+  u32 cpsr = interrupts_off();
+  volatile u32 wait;
+
+  last_switch.before = CX_CLOCK;
+  last_switch.target = value;
+  last_switch.refused = NULL;
+  last_switch.result = 0;
+  CX_CLOCK = value;
+  CX_CLOCK_SET = 4;
+  for (wait = 0; wait < 100000; wait++)   /* a millisecond or more, as Nover waits */
+    ;
+  interrupts_restore(cpsr);
+  last_switch.after = CX_CLOCK;
+  last_switch.mhz = measure_mhz(QUICK_LOOPS);
+  return last_switch.mhz;
+}
+
+/* The CX: mhz 0 puts back the calculator's own clock (Nover's, if it set
+ * one). Returns the clock in MHz. */
+static u32 cx_set_speed(int mhz)
+{
+  u32 value;
+
+  if (!mhz)
+  {
+    if (clock_raised)
+    {
+      clock_raised = 0;
+      clock_mhz = cx_switch(os_clock_control);
+    }
+    return clock_mhz ? clock_mhz : cx_cpu_mhz(CX_CLOCK);
+  }
+  if (!clock_raised)
+    os_clock_control = CX_CLOCK;
+  value = cx_clock_value(os_clock_control, (u32)mhz);
+  /* Nothing is written that doesn't read back as that speed with a safe bus. */
+  if (cx_cpu_mhz(value) != (u32)mhz || cx_ahb_mhz(value) > CX_AHB_MAX || cx_ahb_mhz(value) < 22)
+  {
+    last_switch.target = value;
+    last_switch.refused = "not a safe clock setting";
+    return clock_mhz ? clock_mhz : cx_cpu_mhz(CX_CLOCK);
+  }
+  if (!clock_raised || value != CX_CLOCK)
+    clock_mhz = cx_switch(value);
+  clock_raised = 1;
+  return clock_mhz;
+}
+
 /* 0 puts back the calculator's own speed. Returns the clock in MHz. */
 static u32 set_multiplier(int multiplier)
 {
   u32 value;
 
+  if (is_cx)
+    return cx_set_speed(multiplier);
   if (!is_cx2 || multiplier < 0 || multiplier > 63)
     return 0;
   if (!multiplier)
@@ -281,7 +371,9 @@ void nspire_clock_check_crash(void)
 
 void nspire_clock_game(void)
 {
-  int multiplier = nspire_cpu_speed < CPU_SPEEDS ? multipliers[nspire_cpu_speed] : 0;
+  /* The CX II's multiplier, or the CX's speed in MHz. */
+  int multiplier = nspire_cpu_speed >= CPU_SPEEDS ? 0 :
+                   is_cx2 ? multipliers[nspire_cpu_speed] : cx_speeds[nspire_cpu_speed];
   u32 mhz;
 
   if (crashed)
@@ -290,7 +382,7 @@ void nspire_clock_game(void)
     nspire_osd_message("A raised CPU speed froze it last time: back to normal");
     shown_multiplier = 0;
   }
-  if (!is_cx2)
+  if (!is_cx2 && !is_cx)
     return;
   if (multiplier != failed_multiplier)
     failed_multiplier = 0;
@@ -352,9 +444,21 @@ void nspire_clock_report(char *text, u32 size)
 {
   u32 len;
 
+  if (is_cx)
+  {
+    u32 value = CX_CLOCK;
+    snprintf(text, size, "clock register %08lx: cpu %lu MHz, bus (AHB) %lu MHz", (unsigned long)value,
+             (unsigned long)cx_cpu_mhz(value), (unsigned long)cx_ahb_mhz(value));
+    len = (u32)strlen(text);
+    if (last_switch.target)
+      snprintf(text + len, size - len, "; last switch %08lx -> %08lx: register %08lx, %lu MHz",
+               (unsigned long)last_switch.before, (unsigned long)last_switch.target,
+               (unsigned long)last_switch.after, (unsigned long)last_switch.mhz);
+    return;
+  }
   if (!is_cx2)
   {
-    snprintf(text, size, "clock register: not a CX II");
+    snprintf(text, size, "clock register: not a CX or CX II");
     return;
   }
   snprintf(text, size, "clock register %08lx (x%d)", (unsigned long)CLOCK_CONTROL,
