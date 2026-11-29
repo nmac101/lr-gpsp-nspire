@@ -49,6 +49,8 @@ int states_next_new_slot(void);
 
 /* 1 on success, 0 if the state couldn't be written (out of memory or space). */
 int states_save(int slot);
+/* Why the last states_save failed. */
+extern const char *states_error;
 /* 1 on success, 0 if the slot is empty, -1 if the file isn't a state gpSP
  * can read (damaged, or from another emulator). */
 int states_load(int slot);

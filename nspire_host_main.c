@@ -208,7 +208,7 @@ int nspire_save_state_now(void)
   if (slot < 0)
     nspire_osd_message("All 1000 slots are used");
   else if (!states_save(slot))
-    nspire_osd_message("Couldn't save slot %03d (out of space?)", slot);
+    nspire_osd_message("Slot %03d not saved: %s", slot, states_error);
   else
   {
     savestate_slot = (u32)slot;

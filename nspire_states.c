@@ -311,12 +311,53 @@ static int write_payload(FILE *f, const u8 *raw, struct state_header *header)
   return write_packed(f, raw, header);
 }
 
+/* Why the last state wasn't written, for the message. */
+const char *states_error = "";
+
+static int write_state_file(const char *name, const u8 *raw, struct state_header *header)
+{
+  FILE *f = fopen(name, "wb");
+  int ok;
+
+  if (!f)
+  {
+    states_error = "can't create the file";
+    return 0;
+  }
+  ok = fwrite(header, sizeof(*header), 1, f) == 1 && write_payload(f, raw, header) &&
+       fseek(f, 0, SEEK_SET) == 0 && fwrite(header, sizeof(*header), 1, f) == 1;
+  if (fclose(f) != 0)
+    ok = 0;
+  if (!ok)
+    states_error = "can't write it all: storage full?";
+  return ok;
+}
+
+/* Writes a state as path: a temporary file first, renamed when it's whole,
+ * so running out of space can't destroy the state already there. Where that
+ * can't be done (a CX with OS 4.5 saved no state at all this way, with 18 MB
+ * free: it is the only file gpSP renames in place) it's written as path
+ * itself. */
+static int replace_state_file(const char *path, const u8 *raw, struct state_header *header)
+{
+  char temp_path[620];
+
+  snprintf(temp_path, sizeof(temp_path), "%s.tmp.tns", path);
+  if (write_state_file(temp_path, raw, header))
+  {
+    remove(path);
+    if (rename(temp_path, path) == 0)
+      return 1;
+  }
+  remove(temp_path);
+  return write_state_file(path, raw, header);
+}
+
 int states_save(int slot)
 {
-  char path[600], temp_path[620];
+  char path[600];
   struct state_header header;
   u8 *raw;
-  FILE *f;
   int i, ok;
 
   if (slot < 0 || slot >= STATE_SLOTS)
@@ -327,7 +368,10 @@ int states_save(int slot)
 #endif
   raw = state_to_memory();
   if (!raw)
+  {
+    states_error = "not enough memory";
     return 0;
+  }
 
   memset(&header, 0, sizeof(header));
   memcpy(header.magic, STATE_MAGIC, 4);
@@ -339,26 +383,8 @@ int states_save(int slot)
     if (used[i] && counters[i] >= header.counter)
       header.counter = counters[i] + 1;
 
-  /* A temporary file first, so running out of space can't destroy the
-   * state already in the slot. */
   states_file_name(slot, path, sizeof(path));
-  snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
-  f = fopen(temp_path, "wb");
-  ok = f != NULL;
-  if (ok)
-  {
-    ok = fwrite(&header, sizeof(header), 1, f) == 1 && write_payload(f, raw, &header) &&
-         fseek(f, 0, SEEK_SET) == 0 && fwrite(&header, sizeof(header), 1, f) == 1;
-    if (fclose(f) != 0)
-      ok = 0;
-    if (ok)
-    {
-      remove(path);
-      ok = rename(temp_path, path) == 0;
-    }
-    if (!ok)
-      remove(temp_path);
-  }
+  ok = replace_state_file(path, raw, &header);
   free(raw);
   if (!ok)
     return 0;
@@ -483,7 +509,7 @@ int states_file_info(int slot, long *bytes, int *compressed)
  * (it's then this build's, counted as older than the others). */
 int states_set_compressed(int slot, int compress)
 {
-  char path[600], temp_path[620];
+  char path[600];
   struct state_header header;
   u8 *raw;
   FILE *f;
@@ -541,23 +567,7 @@ int states_set_compressed(int slot, int compress)
   }
   header.flags = compress ? header.flags & ~STATE_FLAG_STORED : header.flags | STATE_FLAG_STORED;
 
-  snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
-  f = fopen(temp_path, "wb");
-  ok = f != NULL;
-  if (ok)
-  {
-    ok = fwrite(&header, sizeof(header), 1, f) == 1 && write_payload(f, raw, &header) &&
-         fseek(f, 0, SEEK_SET) == 0 && fwrite(&header, sizeof(header), 1, f) == 1;
-    if (fclose(f) != 0)
-      ok = 0;
-    if (ok)
-    {
-      remove(path);
-      ok = rename(temp_path, path) == 0;
-    }
-    if (!ok)
-      remove(temp_path);
-  }
+  ok = replace_state_file(path, raw, &header);
   free(raw);
   if (ok)
     read_slot_info(slot);

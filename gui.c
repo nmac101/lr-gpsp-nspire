@@ -1872,7 +1872,7 @@ u32 menu(u16 *original_screen)
       snprintf(menu_status, sizeof(menu_status), "Saved slot %03d.", slot);
     }
     else
-      snprintf(menu_status, sizeof(menu_status), "Couldn't save slot %03d. Out of space?", slot);
+      snprintf(menu_status, sizeof(menu_status), "Slot %03d not saved: %s", slot, states_error);
   }
 
   void menu_load_state()

@@ -86,7 +86,8 @@ static u32 pending_start, pending_end;   /* lines pending_start..pending_end - 1
 
 /* Word 1 is DISPSTAT and VCOUNT: they change every line, and the renderers
  * only read VCOUNT, which is set for each line as it's drawn. */
-static int same_regs(const u32 *a, const u32 *b)
+typedef u32 __attribute__((may_alias)) u32_alias;
+static int same_regs(const u32 *a, const u32_alias *b)
 {
   u32 i, differ = a[0] ^ b[0];
   for (i = 2; i < KEPT_WORDS; i++)
@@ -148,7 +149,6 @@ void update_scanline(void)
 {
   int use_old_renderer = (nspire_video_renderer_choice != 0);
   u32 line = read_ioreg(REG_VCOUNT);
-  u32 now[KEPT_WORDS];
   u32 start = 0;
 
   if (nspire_defer_drawing && line < 160)
@@ -161,11 +161,11 @@ void update_scanline(void)
       nspire_video_flush();
       pending_start = pending_end = line;
     }
-    memcpy(now, io_registers, KEPT_REGS);
-    if (!run_count || !same_regs(runs[run_count - 1].regs, now))
+    /* Compared where they are: most lines are the same as the one before. */
+    if (!run_count || !same_regs(runs[run_count - 1].regs, (const u32_alias *)io_registers))
     {
       runs[run_count].first_line = line;
-      memcpy(runs[run_count].regs, now, KEPT_REGS);
+      memcpy(runs[run_count].regs, io_registers, KEPT_REGS);
       run_count++;
     }
     pending_end = line + 1;
