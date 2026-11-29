@@ -279,8 +279,10 @@ static u32 clock_now_mhz(void)
  * them off left it unchanged (the CX at 189 MHz, every speed). */
 static u32 cx_switch(u32 value)
 {
-  int mask = TCT_Local_Control_Interrupts(0);
+  int mask;
 
+  nspire_os_hardware(1);
+  mask = TCT_Local_Control_Interrupts(0);
   last_switch.before = CX_CLOCK;
   last_switch.target = value;
   last_switch.refused = NULL;
@@ -289,6 +291,7 @@ static u32 cx_switch(u32 value)
   CX_CLOCK_SET = 4;
   msleep(1);
   TCT_Local_Control_Interrupts(mask);
+  nspire_os_hardware(0);
   last_switch.after = CX_CLOCK;
   last_switch.mhz = measure_mhz(QUICK_LOOPS);
   return last_switch.mhz;

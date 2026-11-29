@@ -35,6 +35,7 @@ extern int nspire_lcd_flipped;
 void nspire_video_flush(void);
 void nspire_video_discard(void);
 void nspire_init();
+void nspire_os_hardware(int os);
 void nspire_restore();
 void set_display_buffer(void* buffer);
 void nspire_flip(void);

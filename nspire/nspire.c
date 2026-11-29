@@ -87,6 +87,24 @@ static void timer_restore(void)
 		HW_WRITE(HW_BUS_DISABLE, saved_bus_disable);
 }
 
+/* The hardware as the OS left it (1), or as gpSP uses it again (0): the
+ * first timer, its bus clock and the LCD's buffer. For the CX's clock
+ * switch, which froze the calculator from gpSP and doesn't from Nover: these
+ * are what gpSP has changed that Nover hasn't. Time starts again after it. */
+void nspire_os_hardware(int os)
+{
+	if (os)
+	{
+		timer_restore();
+		set_display_buffer(os_screen);
+	}
+	else
+	{
+		timer_init();
+		set_display_buffer(nspire_displayed_screen);
+	}
+}
+
 u32 nspire_ticks(void)
 {
 	if (!timer_works)
