@@ -427,6 +427,14 @@ History
   Tried and dropped (qemu): copying tile rows drawn before on the line
   (slower in two games of three).
 
+* 2026-11-29: a profile-guided build, `tools/pgo.sh` (about a minute): the
+  replay plays four games under qemu-arm built with -fprofile-generate, and
+  the calculator's build is compiled with the counts (`make PGO_FLAGS=`).
+  In a simulated ARM926 instruction cache (16 KB, 4-way) 10-12% fewer misses
+  and 1-2% fewer instructions, also on a state the training hadn't seen;
+  every replayed frame the same. The program is 72 KB bigger. Plain `make`
+  builds without it. Not timed on a calculator yet.
+
 
 Open items and ideas
 --------------------
@@ -439,4 +447,3 @@ Open items and ideas
   first could give both.
 * Turn the sharp pictures in strips right after their lines are drawn,
   while they're still in the data cache (~0.7-1 ms, uncertain).
-* Profile-guided build (never tried here or in PocketSNES).

@@ -47,6 +47,12 @@ CXXFLAGS := -O3 -flto -std=gnu++11 -msoft-float -funsigned-char -fno-common \
 GUI_CPPFLAGS := -DCOMPILING_GUI_MODULE
 
 LDFLAGS := -O3 -flto $(ARM926FLAGS)
+
+# Profile-guided build: tools/pgo.sh sets this (-fprofile-use=...).
+PGO_FLAGS ?=
+CFLAGS   += $(PGO_FLAGS)
+CXXFLAGS += $(PGO_FLAGS)
+LDFLAGS  += $(PGO_FLAGS)
 LDLIBS  := -lz -lm
 
 ZEHNFLAGS := --version 12 --author "gpSP libretro port" --clickpad-support=false \

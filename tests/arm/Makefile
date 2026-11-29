@@ -39,6 +39,10 @@ CORE_INCS  := -Ishim -I../host/include -I$(CORE) -I$(CORE)/libretro -I$(COMM)/in
 CORE_FLAGS := -O3 -msoft-float -funsigned-char -fno-common $(ARCH) -fomit-frame-pointer \
               -ffast-math -D_GNU_SOURCE $(CORE_DEFS) $(CORE_INCS) -w
 
+# tools/pgo.sh: -fprofile-generate for the training build.
+PGO ?=
+CORE_FLAGS += $(PGO)
+
 CORE_C := main gba_memory savestate sound cheats memmap serial gbp rfu serial_proto gba_cc_lut \
           cpu_threaded
 COMM_C := compat/compat_posix_string compat/compat_strl compat/fopen_utf8 encodings/encoding_utf \
@@ -128,7 +132,7 @@ $(BUILD)/badjump_test.o: badjump_test.c | $(BUILD)
 $(BUILD)/dynarec_test: $(BUILD)/dynarec_test.o $(CORE_OBJS)
 	arm-none-eabi-g++ $(ARCH) -specs=rdimon.specs $^ $(LIBZ) -lm -o $@
 $(BUILD)/replay: $(BUILD)/replay.o $(CORE_OBJS)
-	arm-none-eabi-g++ $(ARCH) -specs=rdimon.specs $^ $(LIBZ) -lm -o $@
+	arm-none-eabi-g++ $(ARCH) $(PGO) -specs=rdimon.specs $^ $(LIBZ) -lm -o $@
 $(BUILD)/badjump_test: $(BUILD)/badjump_test.o $(CORE_OBJS)
 	arm-none-eabi-g++ $(ARCH) -specs=rdimon.specs $^ $(LIBZ) -lm -o $@
 

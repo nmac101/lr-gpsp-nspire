@@ -9,3 +9,5 @@ video.cc.asm
 tests/host/build/
 tests/arm/build/
 __pycache__/
+pgo-data/
+tests/arm/build-pgo/
