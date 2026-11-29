@@ -59,17 +59,19 @@ static const int multipliers[CPU_SPEEDS] = { 0, 34, 35, 36, 37, 38, 39, 40, 41, 
  * 0x900B0000 holds the PLL's frequency in 6 MHz steps (bits 15-20; bit 8
  * set means 48 MHz instead), the CPU's divisor (bits 1-7, times 2 unless
  * bits 21-22 are 01) and the AHB bus's divisor of the CPU clock, less one
- * (bits 12-14); writing 4 to 0x900B000C makes it take them. Here the PLL
- * runs at the CPU's speed (divisor 1), and the bus, which the flash memory
- * is on, is kept at 78 MHz or less: Nover's limit, above which the flash can
- * be read and written wrongly. */
+ * (bits 12-14); writing 4 to 0x900B000C makes it take them. A game runs at
+ * 189 MHz: the PLL at 378 (Nover's highest) divided by 2, as the owner's
+ * Nover setting runs. With the PLL at the CPU's speed (divisor 1) the CX
+ * froze at every speed tried, 192 to 240 MHz. The bus, which the flash memory
+ * is on, is kept at 78 MHz or less (63 here): Nover's limit, above which the
+ * flash can be read and written wrongly, and in-game saves are written while
+ * a game runs. */
 #define CX_CLOCK      (*(volatile u32 *)0x900B0000)
 #define CX_CLOCK_SET  (*(volatile u32 *)0x900B000C)
-#define CX_CLOCK_BITS 0x007FF1FEu
 #define CX_AHB_MAX    78
 #define is_cx         (has_colors && !is_cx2)
 
-static const int cx_speeds[CPU_SPEEDS] = { 0, 192, 198, 204, 210, 216, 222, 228, 234, 240 };
+#define CX_SPEED      189
 
 static u32 cx_cpu_mhz(u32 value)
 {
@@ -85,12 +87,15 @@ static u32 cx_ahb_mhz(u32 value)
   return cx_cpu_mhz(value) / (((value >> 12) & 7) + 1);
 }
 
-/* The register for a CPU speed, a multiple of 6 MHz. */
+/* The register for a CPU speed, a multiple of 3 MHz up to 189: the PLL at
+ * twice it, CPU divisor 2. Only these fields, as Nover's makeConfig writes:
+ * the OS's own value has bit 9 set (0x005A1202), Nover's 189 MHz doesn't, and
+ * every switch that kept it froze. */
 static u32 cx_clock_value(u32 os_value, u32 mhz)
 {
   u32 ahb_divisor = (mhz + CX_AHB_MAX - 1) / CX_AHB_MAX;
-  return (os_value & ~CX_CLOCK_BITS) | ((ahb_divisor - 1) << 12) | (1u << 1) | ((mhz / 6) << 15) |
-         (1u << 21);
+  (void)os_value;
+  return ((ahb_divisor - 1) << 12) | (1u << 1) | ((2 * mhz / 6) << 15) | (2u << 21);
 }
 
 char nspire_clock_crashed_rom[512];
@@ -374,7 +379,7 @@ void nspire_clock_game(void)
 {
   /* The CX II's multiplier, or the CX's speed in MHz. */
   int multiplier = nspire_cpu_speed >= CPU_SPEEDS ? 0 :
-                   is_cx2 ? multipliers[nspire_cpu_speed] : cx_speeds[nspire_cpu_speed];
+                   is_cx2 ? multipliers[nspire_cpu_speed] : nspire_cpu_speed == 1 ? 0 : CX_SPEED;
   u32 mhz;
 
   if (crashed)
