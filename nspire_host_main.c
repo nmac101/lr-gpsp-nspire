@@ -779,6 +779,7 @@ void nspire_speed_test(void)
 #define AUTOTEST_PROGRESS "gpsp_autotest_progress.tns"
 #define AUTOTEST_RESULTS  "gpsp_autotest_results.txt.tns"
 #define AUTOTEST_MAX      16
+extern u32 nspire_cx_clock_raw;   /* nspire_clock.c */
 
 static void autotest_file(char *path, const char *name)
 {
@@ -846,6 +847,7 @@ static void autotest_run(void)
   };
   char path[600], rom[512] = "", line[700];
   int speeds[AUTOTEST_MAX], count = 0, slot = 0, seconds = 5, next = 0, running = -1, i;
+  u32 raws[AUTOTEST_MAX] = { 0 };
   void *snapshot;
   FILE *f;
 
@@ -861,6 +863,18 @@ static void autotest_run(void)
       slot = atoi(line + 5);
     else if (!strncmp(line, "seconds=", 8))
       seconds = atoi(line + 8);
+    else if (!strncmp(line, "cx=", 3))
+    {
+      /* CX clock register values (hex) to try as they are. */
+      char *p = line + 3, *end;
+      unsigned long v;
+      while (count < AUTOTEST_MAX && (v = strtoul(p, &end, 16), end != p))
+      {
+        raws[count] = (u32)v;
+        speeds[count++] = 1;
+        p = end;
+      }
+    }
     else if (!strncmp(line, "speeds=", 7))
     {
       char *p = line + 7, *end;
@@ -888,7 +902,8 @@ static void autotest_run(void)
     autotest_result("== automatic test");
   if (running >= 0 && running < count)
   {
-    snprintf(line, sizeof(line), "speed %d: froze or reset the calculator", speeds[running]);
+    snprintf(line, sizeof(line), "speed %d (%08lx): froze or reset the calculator after its last line here",
+             speeds[running], (unsigned long)raws[running]);
     autotest_result(line);
     next = running + 1;
     autotest_progress(next, -1);
@@ -952,9 +967,18 @@ static void autotest_run(void)
 
     autotest_progress(i, i);   /* if this speed freezes it, the next start says so */
     nspire_cpu_speed = (u32)speeds[i];
+    nspire_cx_clock_raw = raws[i];
+    /* First only the switch there and back, and a line that says it worked:
+     * a freeze after that line is the game running at that clock, one
+     * before it the switch itself. */
     nspire_clock_game();
     mhz = nspire_cpu_mhz();
     nspire_clock_report(report, sizeof(report));   /* the raised clock, before it's put back */
+    nspire_clock_normal();
+    snprintf(line, sizeof(line), "speed %d (%08lx): switched, %u MHz, and back", speeds[i],
+             (unsigned long)raws[i], (unsigned)mhz);
+    autotest_result(line);
+    nspire_clock_game();
     for (p = 0; p < 2 && ok; p++)
     {
       part = parts[p];

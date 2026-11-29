@@ -2066,7 +2066,7 @@ u32 menu(u16 *original_screen)
    "8", "9", "10 (brightest)" };
   u8 *cpu_speed_options[] = { "normal", "408 MHz", "420 MHz", "432 MHz", "444 MHz", "456 MHz",
    "468 MHz", "480 MHz", "492 MHz", "504 MHz" };
-  u8 *cx_speed_options[] = { "189 MHz", "calculator's" };
+  u8 *cx_speed_options[] = { "calculator's", "189 MHz (froze in tests)" };
   u8 *off_on_options[] = { "off", "on" };
 #endif
 
@@ -2407,9 +2407,9 @@ u32 menu(u16 *original_screen)
      "Raised while a game runs; normal is 396 MHz (288\n"
      "on USB). Try 432 first: faster ones can freeze.\n"
      "A speed that froze goes back to normal next start." :
-     "CX: 189 MHz while a game runs, the bus at 63\n"
-     "(safe for the flash); menus and saving at the\n"
-     "calculator's own (156, or what Nover set).", 9),
+     "CX: games run at the calculator's own speed, or\n"
+     "what Nover set. 189 MHz froze it in every test:\n"
+     "leave this alone (a freeze puts it back).", 9),
     submenu_option(NULL, "Back", "Return to the main menu.", 13)
   };
 

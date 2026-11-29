@@ -59,9 +59,10 @@ static const int multipliers[CPU_SPEEDS] = { 0, 34, 35, 36, 37, 38, 39, 40, 41, 
  * 0x900B0000 holds the PLL's frequency in 6 MHz steps (bits 15-20; bit 8
  * set means 48 MHz instead), the CPU's divisor (bits 1-7, times 2 unless
  * bits 21-22 are 01) and the AHB bus's divisor of the CPU clock, less one
- * (bits 12-14); writing 4 to 0x900B000C makes it take them. A game runs at
- * 189 MHz: the PLL at 378 (Nover's highest) divided by 2, as the owner's
- * Nover setting runs. With the PLL at the CPU's speed (divisor 1) the CX
+ * (bits 12-14); writing 4 to 0x900B000C makes it take them. The setting
+ * (off unless chosen: every switch made from gpSP has frozen the CX so far,
+ * this one too) is 189 MHz: the PLL at 378 (Nover's highest) divided by 2,
+ * as the owner's Nover setting runs. With the PLL at the CPU's speed (divisor 1) the CX
  * froze at every speed tried, 192 to 240 MHz. The bus, which the flash memory
  * is on, is kept at 78 MHz or less (63 here): Nover's limit, above which the
  * flash can be read and written wrongly, and in-game saves are written while
@@ -72,6 +73,8 @@ static const int multipliers[CPU_SPEEDS] = { 0, 34, 35, 36, 37, 38, 39, 40, 41, 
 #define is_cx         (has_colors && !is_cx2)
 
 #define CX_SPEED      189
+/* The automatic test's: a register value to try as it is (0: none). */
+u32 nspire_cx_clock_raw;
 
 static u32 cx_cpu_mhz(u32 value)
 {
@@ -308,9 +311,11 @@ static u32 cx_set_speed(int mhz)
   }
   if (!clock_raised)
     os_clock_control = CX_CLOCK;
-  value = cx_clock_value(os_clock_control, (u32)mhz);
-  /* Nothing is written that doesn't read back as that speed with a safe bus. */
-  if (cx_cpu_mhz(value) != (u32)mhz || cx_ahb_mhz(value) > CX_AHB_MAX || cx_ahb_mhz(value) < 22)
+  value = nspire_cx_clock_raw ? nspire_cx_clock_raw : cx_clock_value(os_clock_control, (u32)mhz);
+  /* Nothing is written that doesn't read back as that speed with a safe bus
+   * (a test's value: up to the 94 MHz Nover ran this calculator's bus at). */
+  if (cx_cpu_mhz(value) != (u32)mhz || mhz > 240 || cx_ahb_mhz(value) < 22 ||
+      cx_ahb_mhz(value) > (nspire_cx_clock_raw ? 96u : (u32)CX_AHB_MAX))
   {
     last_switch.target = value;
     last_switch.refused = "not a safe clock setting";
@@ -379,7 +384,8 @@ void nspire_clock_game(void)
 {
   /* The CX II's multiplier, or the CX's speed in MHz. */
   int multiplier = nspire_cpu_speed >= CPU_SPEEDS ? 0 :
-                   is_cx2 ? multipliers[nspire_cpu_speed] : nspire_cpu_speed == 1 ? 0 : CX_SPEED;
+                   is_cx2 ? multipliers[nspire_cpu_speed] : nspire_cpu_speed != 1 ? 0 :
+                   nspire_cx_clock_raw ? (int)cx_cpu_mhz(nspire_cx_clock_raw) : CX_SPEED;
   u32 mhz;
 
   if (crashed)

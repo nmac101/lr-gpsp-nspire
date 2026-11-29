@@ -46,6 +46,7 @@ void upscale_aspect_raw(u16 *dst, u16 *src)
 /* ---- The CPU clock: there is none to change here ---- */
 
 char nspire_clock_crashed_rom[512];
+u32 nspire_cx_clock_raw;
 
 void nspire_clock_check_crash(void) {}
 void nspire_clock_game(void) {}

@@ -5,8 +5,8 @@
 #define NSPIRE_CLOCK_H
 
 /* nspire_cpu_speed: 0 normal, then 408 to 504 MHz in 12 MHz steps (the
- * multiplier of the 12 MHz clock, 34 to 42), as in PocketSNES; on a CX 0 is
- * 189 MHz (the default) and 1 the calculator's own speed. */
+ * multiplier of the 12 MHz clock, 34 to 42), as in PocketSNES; on a CX 1 is
+ * 189 MHz. */
 #define CPU_SPEEDS 10
 
 /* At startup: if a raised speed froze the calculator last time (its marker
