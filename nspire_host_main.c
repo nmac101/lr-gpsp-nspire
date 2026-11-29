@@ -620,6 +620,44 @@ static const struct speed_test_part speed_test_parts[] =
 #define SPEED_TEST_PARTS (int)(sizeof(speed_test_parts) / sizeof(speed_test_parts[0]))
 #define TENTHS(v) (unsigned)((v) / 10), (unsigned)((v) % 10)
 
+/* Runs one part from the snapshot; 0 if esc stopped it or the game jumped
+ * where no code can run. */
+static int measure_part(const struct speed_test_part *part, const void *snapshot,
+                        struct nspire_perf_stats *stats)
+{
+  struct nspire_perf base;
+  u32 length = part->seconds * NSPIRE_TICK_HZ;
+  int ok = 1;
+
+  states_restore(snapshot);
+  current_frameskip_type = no_frameskip;
+  nspire_fps_overlay = 2;
+  nspire_pace = part->pace;
+  nspire_defer_drawing = part->defer;
+  nspire_reset_timing();
+  nspire_perf_on = 1;
+  base = nspire_perf_totals;
+  while (nspire_ticks() - base.start < length &&
+         nspire_perf_totals.frames - base.frames < part->seconds * 400)
+  {
+    nspire_input_release_all();
+    keys_poll();
+    if (key_pressed(KEY_ESC))
+    {
+      ok = 0;
+      break;
+    }
+    run_frame();
+    if (nspire_bad_jump)
+    {
+      ok = 0;
+      break;
+    }
+  }
+  *stats = nspire_perf_since(&base, nspire_ticks());
+  return ok;
+}
+
 /* Runs the game from where it is in three ways and reports frames per
  * second and where each frame's time goes; the game is put back as it was.
  * Called from the menu. */
@@ -652,37 +690,8 @@ void nspire_speed_test(void)
   in_speed_test = 1;
   for (i = 0; i < SPEED_TEST_PARTS && !stopped; i++)
   {
-    const struct speed_test_part *part = &speed_test_parts[i];
-    struct nspire_perf base;
-    u32 length = part->seconds * NSPIRE_TICK_HZ;
-
-    states_restore(snapshot);
-    current_frameskip_type = no_frameskip;
-    nspire_fps_overlay = 2;
-    nspire_pace = part->pace;
-    nspire_defer_drawing = part->defer;
     nspire_osd_message("Speed test %d/%d (esc stops it)", i + 1, SPEED_TEST_PARTS);
-    nspire_reset_timing();
-    nspire_perf_on = 1;
-    base = nspire_perf_totals;
-    while (nspire_ticks() - base.start < length &&
-           nspire_perf_totals.frames - base.frames < part->seconds * 400)
-    {
-      nspire_input_release_all();
-      keys_poll();
-      if (key_pressed(KEY_ESC))
-      {
-        stopped = 1;
-        break;
-      }
-      run_frame();
-      if (nspire_bad_jump)
-      {
-        stopped = 1;
-        break;
-      }
-    }
-    stats[i] = nspire_perf_since(&base, nspire_ticks());
+    stopped = !measure_part(&speed_test_parts[i], snapshot, &stats[i]);
     done = i + 1;
   }
 
@@ -746,6 +755,213 @@ void nspire_speed_test(void)
   } while (!any_key_down());
   keys_wait_release();
   nspire_reset_timing();
+}
+
+/* ---- Automatic test ----
+ *
+ * A job file put in the saves folder over USB (gpsp_autotest.txt.tns) makes
+ * gpSP, when it's next started, open a game, load one of its states and run
+ * it at each CPU speed listed, measuring every frame drawn and nothing drawn,
+ * then quit: no keys to press. Results go to gpsp_autotest_results.txt.tns,
+ * written whole after each speed. A speed that freezes the calculator is
+ * noted at the next start (a progress file says which one was running) and
+ * the test ends there; the speeds after it would be higher. Esc stops it and
+ * removes the job. Nothing is saved meanwhile: no in-game save, no state, no
+ * settings.
+ *
+ *   rom=/documents/Roms/GBA/Game.gba.tns
+ *   slot=0            the state to start from
+ *   seconds=5         for each of the two measurements
+ *   speeds=0 1 2 3    CPU speed settings, 0 normal (gui.c's list) */
+#define AUTOTEST_JOB      "gpsp_autotest.txt.tns"
+#define AUTOTEST_PROGRESS "gpsp_autotest_progress.tns"
+#define AUTOTEST_RESULTS  "gpsp_autotest_results.txt.tns"
+#define AUTOTEST_MAX      16
+
+static void autotest_file(char *path, const char *name)
+{
+  nspire_save_file(path, 600, name);
+}
+
+/* Adds a line to the results: read whole and written whole, as appending
+ * has garbled files on the calculator. */
+static void autotest_result(const char *line)
+{
+  static char text[8192];
+  char path[600];
+  size_t len = 0;
+  FILE *f;
+
+  autotest_file(path, AUTOTEST_RESULTS);
+  if ((f = fopen(path, "r")))
+  {
+    len = fread(text, 1, sizeof(text) - 1, f);
+    fclose(f);
+  }
+  text[len] = 0;
+  if ((f = fopen(path, "w")))
+  {
+    fprintf(f, "%s%s\n", text, line);
+    fclose(f);
+  }
+}
+
+static void autotest_progress(int next, int running)
+{
+  char path[600];
+  FILE *f;
+  autotest_file(path, AUTOTEST_PROGRESS);
+  if ((f = fopen(path, "w")))
+  {
+    fprintf(f, "%d %d\n", next, running);
+    fclose(f);
+  }
+}
+
+static void autotest_end(void)
+{
+  char path[600];
+  autotest_file(path, AUTOTEST_JOB);
+  remove(path);
+  autotest_file(path, AUTOTEST_PROGRESS);
+  remove(path);
+  /* Out without quit()'s saving: the game was only measured. */
+  nspire_clock_normal();
+  nspire_clock_left_game();
+  memory_term();
+  nspire_brightness_restore();
+  nspire_restore();
+  exit(0);
+}
+
+/* Returns only if there is no job. */
+static void autotest_run(void)
+{
+  static const struct speed_test_part parts[] =
+  {
+    { "all drawn", PACE_UNCAPPED_DRAW_ALL, 5, 1 },
+    { "nothing drawn", PACE_UNCAPPED_DRAW_NONE, 5, 1 },
+  };
+  char path[600], rom[512] = "", line[700];
+  int speeds[AUTOTEST_MAX], count = 0, slot = 0, seconds = 5, next = 0, running = -1, i;
+  void *snapshot;
+  FILE *f;
+
+  autotest_file(path, AUTOTEST_JOB);
+  if (!(f = fopen(path, "r")))
+    return;
+  while (fgets(line, sizeof(line), f))
+  {
+    line[strcspn(line, "\r\n")] = 0;
+    if (!strncmp(line, "rom=", 4))
+      snprintf(rom, sizeof(rom), "%s", line + 4);
+    else if (!strncmp(line, "slot=", 5))
+      slot = atoi(line + 5);
+    else if (!strncmp(line, "seconds=", 8))
+      seconds = atoi(line + 8);
+    else if (!strncmp(line, "speeds=", 7))
+    {
+      char *p = line + 7, *end;
+      long v;
+      while (count < AUTOTEST_MAX && (v = strtol(p, &end, 10), end != p))
+      {
+        if (v >= 0 && v < CPU_SPEEDS)
+          speeds[count++] = (int)v;
+        p = end;
+      }
+    }
+  }
+  fclose(f);
+  if (seconds < 1 || seconds > 60)
+    seconds = 5;
+
+  autotest_file(path, AUTOTEST_PROGRESS);
+  if ((f = fopen(path, "r")))
+  {
+    if (fscanf(f, "%d %d", &next, &running) != 2)
+      next = 0, running = -1;
+    fclose(f);
+  }
+  else
+    autotest_result("== automatic test");
+  if (running >= 0 && running < count)
+  {
+    snprintf(line, sizeof(line), "speed %d: froze or reset the calculator; stopped here", speeds[running]);
+    autotest_result(line);
+    autotest_end();
+  }
+  if (!rom[0] || !count || next >= count)
+  {
+    autotest_result(!rom[0] || !count ? "no rom= or speeds= in the job" : "done");
+    autotest_end();
+  }
+
+  update_backup_flag = 0;          /* nothing measured is saved */
+  nspire_skip_state_load = 1;
+  if (!nspire_start_game(rom))
+  {
+    snprintf(line, sizeof(line), "couldn't load %s", rom);
+    autotest_result(line);
+    autotest_end();
+  }
+  if (states_load(slot) != 1)
+  {
+    snprintf(line, sizeof(line), "couldn't load state slot %d", slot);
+    autotest_result(line);
+    autotest_end();
+  }
+  snapshot = states_snapshot();
+  if (!snapshot)
+  {
+    autotest_result("not enough memory");
+    autotest_end();
+  }
+  set_gba_resolution((video_scale_type)screen_scale);
+  video_resolution_small();
+  if (next == 0)
+  {
+    snprintf(line, sizeof(line), "%s (%s), state %d, %d s each, program %s", gamepak_title, gamepak_code,
+             slot, seconds, nspire_program_path);
+    autotest_result(line);
+  }
+
+  synchronize_flag = 1;
+  in_speed_test = 1;
+  for (i = next; i < count; i++)
+  {
+    struct nspire_perf_stats stats[2];
+    struct speed_test_part part;
+    int p, ok = 1;
+    u32 mhz;
+
+    autotest_progress(i, i);   /* if this speed freezes it, the next start says so */
+    nspire_cpu_speed = (u32)speeds[i];
+    nspire_clock_game();
+    mhz = nspire_cpu_mhz();
+    for (p = 0; p < 2 && ok; p++)
+    {
+      part = parts[p];
+      part.seconds = (u32)seconds;
+      nspire_osd_message("Auto test: speed %d (%d/%d), esc stops", speeds[i], i + 1, count);
+      ok = measure_part(&part, snapshot, &stats[p]);
+    }
+    nspire_clock_normal();
+    if (!ok)
+    {
+      autotest_result(nspire_bad_jump ? "the game stopped (bad jump)" : "stopped with esc");
+      autotest_end();
+    }
+    snprintf(line, sizeof(line),
+             "speed %d, %u MHz: all drawn %u.%u fps (cpu %u.%u gfx %u.%u out %u.%u ms); nothing drawn %u.%u fps",
+             speeds[i], (unsigned)mhz, TENTHS(stats[0].game_fps), TENTHS(stats[0].cpu_ms),
+             TENTHS(stats[0].render_ms), TENTHS(stats[0].output_ms), TENTHS(stats[1].game_fps));
+    autotest_result(line);
+    nspire_clock_report(line, sizeof(line));
+    autotest_result(line);
+    autotest_progress(i + 1, -1);
+  }
+  autotest_result("done");
+  autotest_end();
 }
 
 /* ---- Start ---- */
@@ -891,6 +1107,7 @@ int main(int argc, char *argv[])
   nspire_apply_bios();
 
   init_input();
+  autotest_run();
 
   /* A game that doesn't load says why, then the file list comes up again
    * (leaving it opens the menu, without a game). */

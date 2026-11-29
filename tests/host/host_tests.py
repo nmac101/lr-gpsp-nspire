@@ -1548,13 +1548,49 @@ def test_every_menu_line():
     check(main == [0, 1, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15], "every menu line: main highlights %s" % main)
 
 
+def test_autotest():
+    """A job file runs a game's state at the listed speeds without a key,
+    writes the results and quits; a speed that was running at the last start
+    is noted as a freeze."""
+    first = Run("autotest_state").run("""
+wait 1
+press enter
+wait 2
+press Q
+wait 1
+quit
+""")
+    job = "rom=%s\nslot=0\nseconds=1\nspeeds=0 3\n" % first.file("Pattern.gba.tns")
+    r = Run("autotest", reuse=first)
+    with open(r.save("gpsp_autotest.txt.tns"), "w") as f:
+        f.write(job)
+    before = open(r.save("Pattern.gba0.svs.tns"), "rb").read()
+    r.run("wait 30\nquit\n")
+    text = open(r.save("gpsp_autotest_results.txt.tns")).read() if os.path.exists(r.save("gpsp_autotest_results.txt.tns")) else ""
+    check("speed 0," in text and "speed 3," in text and text.rstrip().endswith("done"),
+          "autotest: both speeds measured: %r" % text)
+    check(not os.path.exists(r.save("gpsp_autotest.txt.tns")) and not os.path.exists(r.save("gpsp_autotest_progress.tns")),
+          "autotest: the job and progress files are gone")
+    check(open(r.save("Pattern.gba0.svs.tns"), "rb").read() == before, "autotest: the state isn't saved over")
+
+    r = Run("autotest_froze", reuse=first)
+    with open(r.save("gpsp_autotest.txt.tns"), "w") as f:
+        f.write(job)
+    with open(r.save("gpsp_autotest_progress.tns"), "w") as f:
+        f.write("1 1\n")
+    r.run("wait 5\nquit\n")
+    text = open(r.save("gpsp_autotest_results.txt.tns")).read()
+    check("speed 3: froze" in text, "autotest: the speed that froze is noted: %r" % text)
+    check(not os.path.exists(r.save("gpsp_autotest.txt.tns")), "autotest: and the job ends")
+
+
 TESTS = [test_play, test_menu, test_menu_slow_game, test_old_settings, test_unscaled_chosen,
          test_brightness, test_states, test_number_keys, test_move_and_sort, test_speed_test,
          test_hotkeys_in_menu_keys, test_folders, test_gbz, test_menu_load_and_exit, test_frameskip,
          test_fps_counter_and_fast_forward, test_blended, test_loading_screen, test_zipped_game, test_damaged_rom,
          test_slot_keys, test_save_manager, test_every_menu_line, test_states_from_older_builds,
          test_file_types, test_new_calculator, test_no_gba_folder, test_old_layout, test_old_saves_folder,
-         test_rom_manager]
+         test_rom_manager, test_autotest]
 
 
 def main():
