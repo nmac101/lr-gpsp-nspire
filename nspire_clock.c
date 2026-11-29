@@ -266,10 +266,12 @@ static u32 clock_now_mhz(void)
   return clock_mhz ? clock_mhz : (u32)CLOCK_MULTIPLIER(CLOCK_CONTROL) * 12;
 }
 
+/* As Nover does it: the new clock takes effect while the CPU waits for an
+ * interrupt (msleep's wfi), so interrupts are on meanwhile. A busy wait with
+ * them off left it unchanged (the CX at 189 MHz, every speed). */
 static u32 cx_switch(u32 value)
 {
-  u32 cpsr = interrupts_off();
-  volatile u32 wait;
+  int mask = TCT_Local_Control_Interrupts(0);
 
   last_switch.before = CX_CLOCK;
   last_switch.target = value;
@@ -277,9 +279,8 @@ static u32 cx_switch(u32 value)
   last_switch.result = 0;
   CX_CLOCK = value;
   CX_CLOCK_SET = 4;
-  for (wait = 0; wait < 100000; wait++)   /* a millisecond or more, as Nover waits */
-    ;
-  interrupts_restore(cpsr);
+  msleep(1);
+  TCT_Local_Control_Interrupts(mask);
   last_switch.after = CX_CLOCK;
   last_switch.mhz = measure_mhz(QUICK_LOOPS);
   return last_switch.mhz;

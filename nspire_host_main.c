@@ -927,10 +927,23 @@ static void autotest_run(void)
 
   synchronize_flag = 1;
   in_speed_test = 1;
+  {
+    /* Unmeasured first: the first part ran slower (40 against 45 fps at the
+     * same clock) while the dynarec translated the game's code. */
+    struct speed_test_part warm = { "warm-up", PACE_UNCAPPED_DRAW_ALL, 3, 1 };
+    struct nspire_perf_stats ignored;
+    nspire_osd_message("Auto test: warming up, esc stops");
+    if (!measure_part(&warm, snapshot, &ignored))
+    {
+      autotest_result("stopped with esc");
+      autotest_end();
+    }
+  }
   for (i = next; i < count; i++)
   {
     struct nspire_perf_stats stats[2];
     struct speed_test_part part;
+    char report[300];
     int p, ok = 1;
     u32 mhz;
 
@@ -938,6 +951,7 @@ static void autotest_run(void)
     nspire_cpu_speed = (u32)speeds[i];
     nspire_clock_game();
     mhz = nspire_cpu_mhz();
+    nspire_clock_report(report, sizeof(report));   /* the raised clock, before it's put back */
     for (p = 0; p < 2 && ok; p++)
     {
       part = parts[p];
@@ -956,8 +970,7 @@ static void autotest_run(void)
              speeds[i], (unsigned)mhz, TENTHS(stats[0].game_fps), TENTHS(stats[0].cpu_ms),
              TENTHS(stats[0].render_ms), TENTHS(stats[0].output_ms), TENTHS(stats[1].game_fps));
     autotest_result(line);
-    nspire_clock_report(line, sizeof(line));
-    autotest_result(line);
+    autotest_result(report);
     autotest_progress(i + 1, -1);
   }
   autotest_result("done");
