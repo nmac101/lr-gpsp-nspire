@@ -765,7 +765,9 @@ void nspire_speed_test(void)
  * then quit: no keys to press. Results go to gpsp_autotest_results.txt.tns,
  * written whole after each speed. A speed that freezes the calculator is
  * noted at the next start (a progress file says which one was running) and
- * the test ends there; the speeds after it would be higher. Esc stops it and
+ * the test goes on with the next one: a freeze can be the PLL running too
+ * low, which a higher speed doesn't have (the CX froze at 192 MHz with the
+ * PLL at 192, while 189 with it at 378 runs). Esc stops it and
  * removes the job. Nothing is saved meanwhile: no in-game save, no state, no
  * settings.
  *
@@ -886,9 +888,10 @@ static void autotest_run(void)
     autotest_result("== automatic test");
   if (running >= 0 && running < count)
   {
-    snprintf(line, sizeof(line), "speed %d: froze or reset the calculator; stopped here", speeds[running]);
+    snprintf(line, sizeof(line), "speed %d: froze or reset the calculator", speeds[running]);
     autotest_result(line);
-    autotest_end();
+    next = running + 1;
+    autotest_progress(next, -1);
   }
   if (!rom[0] || !count || next >= count)
   {
