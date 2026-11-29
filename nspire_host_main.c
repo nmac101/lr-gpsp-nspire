@@ -708,6 +708,8 @@ void nspire_speed_test(void)
     fprintf(f, "== %s (%s), cpu %u MHz, %s LCD, renderer %s, scaling %u\n", gamepak_title, gamepak_code,
             (unsigned)mhz, nspire_lcd_portrait ? "portrait" : "landscape",
             nspire_video_renderer_choice ? "legacy" : "video.cc", (unsigned)screen_scale);
+    /* Which program ran it: builds are compared side by side. */
+    fprintf(f, "program: %s\n", nspire_program_path);
     nspire_clock_report(line, sizeof(line));
     fprintf(f, "%s\n", line);
     nspire_brightness_report(line, sizeof(line));
